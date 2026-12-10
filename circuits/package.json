@@ -1,15 +1,16 @@
 {
   "name": "parley-circuits",
   "private": true,
-  "description": "Zero-knowledge circuit for Parley's hidden-limit rule",
+  "description": "Zero-knowledge circuits for Parley, with the helpers that seal, lock, read and prove",
   "scripts": {
     "build": "bash scripts/build.sh",
-    "test": "node test/hidden_limit.test.js"
+    "test": "node test/all.js"
   },
   "devDependencies": {
     "circom2": "0.2.23",
     "circomlib": "2.0.5",
-    "poseidon-lite": "^0.3.0",
+    "circomlibjs": "0.1.7",
+    "poseidon-lite": "0.3.0",
     "snarkjs": "0.8.0"
   }
 }
