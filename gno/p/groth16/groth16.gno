@@ -64,9 +64,8 @@ type Proof struct {
 }
 
 // WellFormed reports whether every part of the key has the right length and
-// the key has at least one and at most MaxInputs public inputs. It does not
-// check that the points are on the curve; a key with a bad point makes every
-// Verify call answer false.
+// the key has at least one and at most MaxInputs public inputs. It is cheap
+// and does not check that the points are on the curve; Valid does that.
 func (vk VerifyingKey) WellFormed() bool {
 	if len(vk.Alpha) != G1Size || len(vk.Beta) != G2Size ||
 		len(vk.Gamma) != G2Size || len(vk.Delta) != G2Size {
@@ -86,6 +85,35 @@ func (vk VerifyingKey) WellFormed() bool {
 // NumInputs is the number of public inputs the key expects.
 func (vk VerifyingKey) NumInputs() int {
 	return len(vk.IC) - 1
+}
+
+// Valid reports whether the key is well formed and every point in it is a
+// real point on the curve (and, for the G2 points, in the right subgroup).
+//
+// A realm should call Valid once, when it stores a key. Verify does not need
+// it to be safe: a key with a bad point makes every Verify call answer
+// false. Valid exists so a bad key is caught when it is set, not later.
+func (vk VerifyingKey) Valid() bool {
+	if !vk.WellFormed() {
+		return false
+	}
+	infinity := make([]byte, G1Size)
+	if _, ok := g1Add(vk.Alpha, infinity); !ok {
+		return false
+	}
+	for _, p := range vk.IC {
+		if _, ok := g1Add(p, infinity); !ok {
+			return false
+		}
+	}
+	for _, q := range [][]byte{vk.Beta, vk.Gamma, vk.Delta} {
+		// Pairing the point at infinity with q answers "one" exactly when q
+		// is an acceptable G2 point.
+		if !isOne(bn254.PairingCheck(concat(infinity, q))) {
+			return false
+		}
+	}
+	return true
 }
 
 // Verify reports whether proof is a valid proof for the given public inputs
@@ -114,12 +142,12 @@ func Verify(vk VerifyingKey, proof Proof, inputs [][]byte) bool {
 	// vkx = IC[0] + sum(input[i] * IC[i+1])
 	vkx := vk.IC[0]
 	for i, in := range inputs {
-		term := bn254.G1Mul(concat(vk.IC[i+1], in))
-		if term == nil {
+		term, ok := g1Mul(vk.IC[i+1], in)
+		if !ok {
 			return false
 		}
-		vkx = bn254.G1Add(concat(vkx, term))
-		if vkx == nil {
+		vkx, ok = g1Add(vkx, term)
+		if !ok {
 			return false
 		}
 	}
@@ -140,6 +168,37 @@ func Verify(vk VerifyingKey, proof Proof, inputs [][]byte) bool {
 	input = append(input, vk.Delta...)
 
 	return isOne(bn254.PairingCheck(input))
+}
+
+// g1Add returns p + q. ok is false if either input is not a 64-byte point on
+// the curve.
+//
+// Gno's curve functions report failure with an EMPTY slice, not nil, so the
+// result's length is what must be checked. A check written as "== nil" would
+// miss every failure, and the empty result would then be read by the next
+// call as "nothing to add".
+func g1Add(p, q []byte) ([]byte, bool) {
+	if len(p) != G1Size || len(q) != G1Size {
+		return nil, false
+	}
+	out := bn254.G1Add(concat(p, q))
+	if len(out) != G1Size {
+		return nil, false
+	}
+	return out, true
+}
+
+// g1Mul returns scalar * p. ok is false if p is not a 64-byte point on the
+// curve or scalar is not 32 bytes. See g1Add for why length is checked.
+func g1Mul(p, scalar []byte) ([]byte, bool) {
+	if len(p) != G1Size || len(scalar) != FieldSize {
+		return nil, false
+	}
+	out := bn254.G1Mul(concat(p, scalar))
+	if len(out) != G1Size {
+		return nil, false
+	}
+	return out, true
 }
 
 // negateG1 returns the point (x, p - y). The point at infinity, written as

@@ -367,3 +367,80 @@ func TestKeyShape(t *testing.T) {
 		t.Errorf("NumInputs = %d, want 5", vk.NumInputs())
 	}
 }
+
+// A key with a point that is not on the curve must never verify anything.
+//
+// This guards a real trap: when Gno's curve functions are given a bad point
+// they return an EMPTY slice, not nil. A check written as "== nil" misses it,
+// and the missing point is then read as "nothing to add", so the public
+// input it belongs to stops counting. Here that would let a proof for
+// "does not meet" pass as "meets".
+func TestVerifyRefusesKeyWithBadPoint(t *testing.T) {
+	vs := vectors()
+	doesNotMeet := vs[1] // a real proof whose first input (meets) is 0
+
+	bad := testKey()
+	bad.IC[1] = append(field(1), field(1)...) // (1, 1) is not on the curve
+
+	// With the bad key, the honest inputs must be refused.
+	if Verify(bad, doesNotMeet.proof, doesNotMeet.inputs) {
+		t.Errorf("a key with a bad IC point verified a proof")
+	}
+	// And the same proof must not pass with meets changed to 1.
+	lie := cloneInputs(doesNotMeet.inputs)
+	lie[0] = field(1)
+	if Verify(bad, doesNotMeet.proof, lie) {
+		t.Errorf("a key with a bad IC point let a changed input through")
+	}
+
+	for i := range bad.IC {
+		k := testKey()
+		k.IC[i] = append(field(2), field(2)...)
+		if k.Valid() {
+			t.Errorf("Valid accepted a key whose IC[%d] is off the curve", i)
+		}
+		for _, v := range vs {
+			if Verify(k, v.proof, v.inputs) {
+				t.Errorf("IC[%d] off the curve: %s verified", i, v.name)
+			}
+		}
+	}
+
+	k := testKey()
+	k.Alpha = append(field(1), field(1)...)
+	if k.Valid() {
+		t.Errorf("Valid accepted a key whose alpha is off the curve")
+	}
+	k = testKey()
+	k.Gamma = make([]byte, G2Size)
+	k.Gamma[G2Size-1] = 1
+	if k.Valid() {
+		t.Errorf("Valid accepted a key whose gamma is off the curve")
+	}
+	if !testKey().Valid() {
+		t.Errorf("Valid refused the real key")
+	}
+}
+
+// The curve functions report failure with an empty slice. Pin that down so a
+// change in Gno's behaviour is noticed here first.
+func TestCurveFailureIsAnEmptySlice(t *testing.T) {
+	offCurve := append(field(1), field(1)...)
+	if _, ok := g1Add(offCurve, make([]byte, G1Size)); ok {
+		t.Errorf("g1Add accepted a point off the curve")
+	}
+	if _, ok := g1Mul(offCurve, field(5)); ok {
+		t.Errorf("g1Mul accepted a point off the curve")
+	}
+	gen := append(field(1), field(2)...)
+	sum, ok := g1Add(gen, make([]byte, G1Size))
+	if !ok || !bytes.Equal(sum, gen) {
+		t.Errorf("G + infinity should be G")
+	}
+	if _, ok := g1Add(gen[:63], gen); ok {
+		t.Errorf("g1Add accepted a short point")
+	}
+	if _, ok := g1Mul(gen, field(5)[:31]); ok {
+		t.Errorf("g1Mul accepted a short scalar")
+	}
+}
