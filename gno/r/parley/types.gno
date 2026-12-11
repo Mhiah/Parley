@@ -53,6 +53,8 @@ const (
 	MaxSealed = 128
 	MaxLocked = 512
 	MaxProof  = 4096
+	// MaxToken caps the length of a token's name in the token registry.
+	MaxToken = 200
 
 	// Time windows, in seconds.
 	MinWindow      int64 = 60
@@ -217,6 +219,24 @@ type request struct {
 	winner  int   // index into offers, or -1
 	amount  int64 // the winning amount; 0 unless there is a deal
 	payment int64 // held by this realm while funded
+
+	// A swap request can name a token, by its name in the token registry,
+	// and how much of it changes hands for the ugnot. Both are public.
+	token       string
+	tokenAmount int64
+	tokensHeld  int64 // the owner's tokens locked here; 0 once paid out or returned
+}
+
+// byDelivery reports whether the winner settles by bringing the token: a
+// swap in which the owner pays ugnot and the winner delivers.
+func (r *request) byDelivery() bool {
+	return r.token != "" && r.direction == Paying
+}
+
+// tokensLocked reports whether the owner locked the token when posting: a
+// swap in which the owner brings the token and the winner pays ugnot.
+func (r *request) tokensLocked() bool {
+	return r.token != "" && r.direction == Receiving
 }
 
 func (r *request) payer() address {

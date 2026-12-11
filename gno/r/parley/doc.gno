@@ -20,13 +20,22 @@
 //  5. Settle. The paying side locks the payment in this program and releases
 //     it when the deal is done.
 //
+// Swaps. A swap request can name a token and an amount of it. Those two are
+// public; the ugnot price is the sealed part. Such a swap settles in one
+// step, whichever side holds the token: the winner delivers the token and is
+// paid in the same call, or, when the owner locked the token on posting, the
+// winner's payment hands them the token in the same call. The calls a person
+// needs for that step (get the token, approve, deliver) go in one
+// transaction, so either all of them happen or none do.
+//
 // Rules are separate Gno programs. An offer rule answers "may this person
 // send an offer?". A privacy rule decides how limits and offers are sealed
 // and checks the proofs about them. Any realm can register a rule, and each
 // request names the rules it uses.
 //
-// Money. Everything is in ugnot. Coins only enter through direct user calls,
-// and only leave through Withdraw. Deposits are returned for honest
+// Money. Payments and deposits are in ugnot. Coins only enter through direct
+// user calls, and only leave through Withdraw. Tokens are handled the same
+// way, with their own books, and only leave through WithdrawTokens. Deposits are returned for honest
 // behaviour and lost for: not handing over an offer, not posting the closing
 // proof, or not funding a won deal.
 //
@@ -42,4 +51,7 @@
 //     payee can claim it.
 //   - A request is only as trustworthy as the rules it names. Read a rule's
 //     code before you rely on it.
+//   - A token is only as trustworthy as its own program, which can mint and
+//     burn. Each token has separate books here, so a bad token cannot touch
+//     ugnot or any other token.
 package parley

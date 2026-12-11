@@ -137,6 +137,15 @@ func renderRequest(r *request) string {
 	}
 	b.WriteString("| Offer rules | " + rules + " |\n")
 	b.WriteString("| Offer deposit | " + gnot(r.offerDeposit) + " |\n")
+	if r.token != "" {
+		what := sanitize.TableCell(tokenUnits(r.token, r.tokenAmount))
+		if r.byDelivery() {
+			b.WriteString("| Swap | The owner pays GNOT for " + what + ". The winner delivers it. |\n")
+		} else {
+			b.WriteString("| Swap | The owner sells " + what + " for GNOT. The tokens are locked here. |\n")
+		}
+		b.WriteString("| Token | " + sanitize.TableCell(r.token) + " |\n")
+	}
 	b.WriteString("| Offers close | " + when(r.offerEnd) + " |\n")
 	b.WriteString("| Offers must be handed over by | " + when(r.handEnd) + " |\n")
 	b.WriteString("| Owner must close by | " + when(r.proofEnd) + " |\n")
@@ -146,7 +155,9 @@ func renderRequest(r *request) string {
 		b.WriteString("| Payer | " + r.payer().String() + " |\n")
 		b.WriteString("| Payee | " + r.payee().String() + " |\n")
 		b.WriteString("| Payer must fund by | " + when(r.fundEnd) + " |\n")
-		if r.confirmEnd != 0 {
+		if r.confirmEnd != 0 && r.byDelivery() {
+			b.WriteString("| Winner must deliver by | " + when(r.confirmEnd) + " |\n")
+		} else if r.confirmEnd != 0 {
 			b.WriteString("| Payee can claim after | " + when(r.confirmEnd) + " |\n")
 		}
 	}

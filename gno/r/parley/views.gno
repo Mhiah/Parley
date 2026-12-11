@@ -50,6 +50,12 @@ func phase(r *request, t int64) string {
 		}
 		return "payer is late; anyone can default it"
 	case StatusFunded:
+		if r.byDelivery() {
+			if t < r.confirmEnd {
+				return "waiting for the winner to deliver"
+			}
+			return "winner is late; anyone can default it"
+		}
 		if t < r.confirmEnd {
 			return "waiting for the payer to release"
 		}
@@ -133,6 +139,9 @@ func RequestJSON(id uint64) string {
 	b.WriteString(`,"winner":` + itoa(int64(r.winner)))
 	b.WriteString(`,"amount":` + itoa(r.amount))
 	b.WriteString(`,"payment":` + itoa(r.payment))
+	b.WriteString(`,"token":` + jsonString(r.token))
+	b.WriteString(`,"tokenAmount":` + itoa(r.tokenAmount))
+	b.WriteString(`,"tokensHeld":` + itoa(r.tokensHeld))
 	b.WriteString("}")
 	return b.String()
 }

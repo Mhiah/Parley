@@ -15,6 +15,12 @@ import (
 // comes directly from a user. If another realm or a script sat in between,
 // it could keep the coins and still show the same OriginSend.
 func takeExact(direct bool, want int64) {
+	checkExact(direct, want)
+	held += want
+}
+
+// checkExact is the checking half of takeExact. It changes nothing.
+func checkExact(direct bool, want int64) {
 	if !direct {
 		panic("coins must be sent in a direct call from a user")
 	}
@@ -25,7 +31,6 @@ func takeExact(direct bool, want int64) {
 	if len(sent) != 1 || sent[0].Denom != denom || sent[0].Amount != want {
 		panic("send exactly " + itoa(want) + denom)
 	}
-	held += want
 }
 
 // refuseCoins panics if coins were attached to a call that takes none.

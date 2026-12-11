@@ -20,6 +20,11 @@ var (
 	offerRules   avl.Tree // realm path -> OfferRule
 	privacyRules avl.Tree // realm path -> *privacyRule
 
+	// Tokens are booked the same way as ugnot, one set of books per token.
+	tokenCredits avl.Tree // "<address>|<token>" -> int64 (tokens the address may withdraw)
+	tokenHeld    avl.Tree // token -> int64 (tokens locked inside requests)
+	tokenOwed    avl.Tree // token -> int64 (tokens waiting in credits)
+
 	// held is every ugnot locked inside requests: deposits and payments.
 	// owed is every ugnot waiting in credits. Together they are what this
 	// realm must be holding.

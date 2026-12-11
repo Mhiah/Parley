@@ -65,7 +65,7 @@ func post(cur realm, who address, offerRules string) uint64 {
 	as(cur, who)
 	pay(ownerDep)
 	return parley.Post(cross(cur), "job", "A job", "", parley.Paying, "aa", "bb", yesRule, offerRules,
-		window, step, ownerDep, offerDep)
+		window, step, ownerDep, offerDep, "", 0)
 }
 
 // finishDeal runs one whole paid deal on Parley between payer and filler.

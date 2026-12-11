@@ -13,6 +13,7 @@ import (
 	"gno.land/p/nt/avl/v0"
 	"gno.land/p/nt/testutils/v0"
 	"gno.land/p/nt/uassert/v0"
+	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/testtoken"
 )
 
 // These tests use a plain stand-in for the privacy rule so every path of the
@@ -207,7 +208,7 @@ func post(cur realm, direction int, limit int64, rules string) uint64 {
 	as(cur, owner)
 	pay(ownerDep)
 	id := Post(cross(cur), "job", "Logo for a bakery", "Two concepts, vector files.", direction,
-		sealedLimit(limit), plainKey, plainRule, rules, window, step, ownerDep, offerDep)
+		sealedLimit(limit), plainKey, plainRule, rules, window, step, ownerDep, offerDep, "", 0)
 	as(cur, owner)
 	return id
 }
@@ -604,7 +605,7 @@ func TestExpireGivesTheRemainderToTheEarliestFiller(cur realm, t *testing.T) {
 	run := func(deposit int64, title string) uint64 {
 		as(cur, owner)
 		pay(deposit)
-		id := Post(cross(cur), "other", title, "", Paying, sealedLimit(100), plainKey, plainRule, "", window, step, deposit, offerDep)
+		id := Post(cross(cur), "other", title, "", Paying, sealedLimit(100), plainKey, plainRule, "", window, step, deposit, offerDep, "", 0)
 		offerAs(cur, id, alice, 80, 1)
 		offerAs(cur, id, bob, 60, 2)
 		offerAs(cur, id, carol, 70, 3)
@@ -945,15 +946,17 @@ func TestPostGuards(cur realm, t *testing.T) {
 		offerRules           string
 		window, step         int64
 		ownerDep, offerDep   int64
+		token                string
+		tokenAmount          int64
 	}
-	good := args{"job", "t", "", Paying, s, k, plainRule, "", window, step, ownerDep, offerDep}
+	good := args{"job", "t", "", Paying, s, k, plainRule, "", window, step, ownerDep, offerDep, "", 0}
 	try := func(msg string, change func(a *args)) {
 		t.Helper()
 		a := good
 		change(&a)
 		uassert.AbortsWithMessage(t, cur, msg, func() {
 			Post(cross(cur), a.kind, a.title, a.details, a.direction, a.sealed, a.key, a.rule, a.offerRules,
-				a.window, a.step, a.ownerDep, a.offerDep)
+				a.window, a.step, a.ownerDep, a.offerDep, a.token, a.tokenAmount)
 		})
 	}
 
@@ -1087,8 +1090,10 @@ func TestEntryPointsRefuseToRunDuringARuleCheck(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, msg, func() { Release(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, msg, func() { Claim(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, msg, func() { Refund(cross(cur), id) })
+	uassert.AbortsWithMessage(t, cur, msg, func() { Deliver(cross(cur), id) })
+	uassert.AbortsWithMessage(t, cur, msg, func() { WithdrawTokens(cross(cur), testtoken.Key()) })
 	uassert.AbortsWithMessage(t, cur, msg, func() {
-		Post(cross(cur), "job", "t", "", Paying, sealedLimit(1), plainKey, plainRule, "", window, step, ownerDep, offerDep)
+		Post(cross(cur), "job", "t", "", Paying, sealedLimit(1), plainKey, plainRule, "", window, step, ownerDep, offerDep, "", 0)
 	})
 	uassert.AbortsWithMessage(t, cur, msg, func() {
 		RegisterOfferRule(cross(cur), OfferRule(func(q OfferQuery) bool { return true }))
@@ -1211,7 +1216,7 @@ func TestRulesAreAskedTheRightQuestions(cur realm, t *testing.T) {
 	}
 	as(cur, owner)
 	pay(ownerDep)
-	id := Post(cross(cur), "swap", "Spy", "", Receiving, "0badc0de", "c0de", spy, "", window, step, ownerDep, offerDep)
+	id := Post(cross(cur), "swap", "Spy", "", Receiving, "0badc0de", "c0de", spy, "", window, step, ownerDep, offerDep, "", 0)
 	uassert.Equal(t, owner, posted.Owner)
 	uassert.Equal(t, Receiving, posted.Direction)
 	uassert.Equal(t, "0badc0de", posted.Sealed)
@@ -1321,7 +1326,7 @@ func TestRenderCleansWhatUsersTyped(cur realm, t *testing.T) {
 	pay(ownerDep)
 	title := "Cheap | [click](http://evil.example) <script>"
 	details := "# Not a heading\n\n| a | b |\n[link](javascript:alert(1))"
-	id := Post(cross(cur), "other", title, details, Paying, sealedLimit(1), plainKey, plainRule, "", window, step, ownerDep, offerDep)
+	id := Post(cross(cur), "other", title, details, Paying, sealedLimit(1), plainKey, plainRule, "", window, step, ownerDep, offerDep, "", 0)
 
 	home := Render("")
 	uassert.True(t, strings.Contains(home, "# Parley"))
@@ -1477,4 +1482,515 @@ func TestEveryoneCanWithdrawEverything(cur realm, t *testing.T) {
 	// Everything that came in went back out: 7 owner deposits, 8 offer
 	// deposits (3 + 1 + 2 + 1 + 1) and the two payments.
 	uassert.Equal(t, 7*ownerDep+8*offerDep+60+70, paidOut)
+}
+
+// ---- swaps that move a token ----
+//
+// These use the real test token realm. Its balances carry over from one
+// test to the next, so each test checks changes, not totals, and ends with
+// every token withdrawn from Parley.
+
+const swapAmount int64 = 250000000 // 250 PTT
+
+// tokenBooksBalance checks the token's version of the money rule: what the
+// realm holds equals what is locked in requests plus what it owes.
+func tokenBooksBalance(t *testing.T) {
+	t.Helper()
+	h, o, b := TokenBooks(testtoken.Key())
+	if h+o != b || h < 0 || o < 0 {
+		t.Fatalf("token books do not balance: held %d + owed %d != balance %d", h, o, b)
+	}
+}
+
+// tokenBooksEmpty checks that Parley is holding no tokens at all.
+func tokenBooksEmpty(t *testing.T) {
+	t.Helper()
+	h, o, b := TokenBooks(testtoken.Key())
+	if h != 0 || o != 0 || b != 0 {
+		t.Fatalf("Parley still has tokens: held %d, owed %d, balance %d", h, o, b)
+	}
+}
+
+// getTokens gives who enough test tokens for one swap and approves Parley to
+// take approve of them.
+func getTokens(cur realm, who address, approve int64) {
+	as(cur, who)
+	if testtoken.BalanceOf(who) < swapAmount {
+		testtoken.Faucet(cross(cur))
+	}
+	testtoken.Approve(cross(cur), selfAddr, approve)
+}
+
+func withdrawTokens(cur realm, who address) int64 {
+	as(cur, who)
+	return WithdrawTokens(cross(cur), testtoken.Key())
+}
+
+func postSwap(cur realm, direction int, limit int64) uint64 {
+	setup()
+	if direction == Receiving {
+		getTokens(cur, owner, swapAmount)
+	}
+	as(cur, owner)
+	pay(ownerDep)
+	id := Post(cross(cur), "swap", "250 PTT", "", direction, sealedLimit(limit), plainKey, plainRule, "",
+		window, step, ownerDep, offerDep, testtoken.Key(), swapAmount)
+	as(cur, owner)
+	return id
+}
+
+// matchedSwap posts a swap, takes offers from alice and bob, and closes it
+// with bob as the winner at price.
+func matchedSwap(cur realm, direction int, limit, aliceOffer, price int64) uint64 {
+	id := postSwap(cur, direction, limit)
+	offerAs(cur, id, alice, aliceOffer, 1)
+	offerAs(cur, id, bob, price, 2)
+	skip(window)
+	handAs(cur, id, alice, aliceOffer, 1)
+	handAs(cur, id, bob, price, 2)
+	closeAs(cur, id, true, 1, price)
+	return id
+}
+
+func TestSwapWhereTheWinnerDeliversTheToken(cur realm, t *testing.T) {
+	fresh()
+	// The owner pays GNOT for 250 PTT. The lowest price wins.
+	id := matchedSwap(cur, Paying, 100, 80, 60)
+	uassert.True(t, strings.Contains(RequestJSON(id), `"token":"`+testtoken.Key()+`","tokenAmount":250000000,"tokensHeld":0`))
+	// Nothing was taken from the owner at posting: the owner brings GNOT.
+	tokenBooksEmpty(t)
+
+	as(cur, owner)
+	pay(60)
+	Fund(cross(cur), id)
+	uassert.Equal(t, "funded", StatusOf(id))
+	uassert.Equal(t, "waiting for the winner to deliver", Phase(id))
+
+	// The winner's one transaction: get the tokens, approve, deliver.
+	getTokens(cur, bob, swapAmount)
+	bobTokens, ownerTokens := testtoken.BalanceOf(bob), testtoken.BalanceOf(owner)
+	bobCredit, ownerCredit := CreditOf(bob), CreditOf(owner)
+	doneBob, doneOwner := Completed(bob), Completed(owner)
+	as(cur, bob)
+	Deliver(cross(cur), id)
+
+	uassert.Equal(t, "settled", StatusOf(id))
+	// In that one step: the tokens left the winner, are owed to the owner,
+	// and the payment and both deposits are credited.
+	uassert.Equal(t, bobTokens-swapAmount, testtoken.BalanceOf(bob))
+	uassert.Equal(t, swapAmount, TokenCreditOf(owner, testtoken.Key()))
+	uassert.Equal(t, bobCredit+60+offerDep, CreditOf(bob))
+	uassert.Equal(t, ownerCredit+ownerDep, CreditOf(owner))
+	uassert.Equal(t, doneBob+1, Completed(bob))
+	uassert.Equal(t, doneOwner+1, Completed(owner))
+	uassert.Equal(t, int64(0), testtoken.Allowance(bob, selfAddr))
+	booksBalance(t)
+	tokenBooksBalance(t)
+
+	uassert.Equal(t, swapAmount, withdrawTokens(cur, owner))
+	uassert.Equal(t, ownerTokens+swapAmount, testtoken.BalanceOf(owner))
+	uassert.Equal(t, int64(0), TokenCreditOf(owner, testtoken.Key()))
+	tokenBooksEmpty(t)
+
+	// It cannot be delivered twice.
+	getTokens(cur, bob, swapAmount)
+	as(cur, bob)
+	uassert.AbortsWithMessage(t, cur, "no payment is locked", func() { Deliver(cross(cur), id) })
+}
+
+func TestDeliverGuards(cur realm, t *testing.T) {
+	fresh()
+	id := matchedSwap(cur, Paying, 100, 80, 60)
+	getTokens(cur, bob, swapAmount)
+
+	// Not before the owner has locked the payment.
+	as(cur, bob)
+	uassert.AbortsWithMessage(t, cur, "no payment is locked", func() { Deliver(cross(cur), id) })
+	as(cur, owner)
+	pay(60)
+	Fund(cross(cur), id)
+
+	// Only the winner, even if someone else has the tokens ready.
+	getTokens(cur, alice, swapAmount)
+	as(cur, alice)
+	uassert.AbortsWithMessage(t, cur, "only the winner can deliver", func() { Deliver(cross(cur), id) })
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, "only the winner can deliver", func() { Deliver(cross(cur), id) })
+
+	as(cur, bob)
+	claimCoins(1)
+	uassert.AbortsWithMessage(t, cur, "this call takes no coins", func() { Deliver(cross(cur), id) })
+
+	// Without enough approved, nothing moves and nothing changes.
+	bobTokens, bobCredit := testtoken.BalanceOf(bob), CreditOf(bob)
+	as(cur, bob)
+	testtoken.Approve(cross(cur), selfAddr, swapAmount-1)
+	uassert.AbortsWithMessage(t, cur, "insufficient allowance", func() { Deliver(cross(cur), id) })
+	testtoken.Approve(cross(cur), selfAddr, 0)
+	uassert.AbortsWithMessage(t, cur, "insufficient allowance", func() { Deliver(cross(cur), id) })
+	uassert.Equal(t, "funded", StatusOf(id))
+	uassert.Equal(t, bobTokens, testtoken.BalanceOf(bob))
+	uassert.Equal(t, bobCredit, CreditOf(bob))
+	uassert.Equal(t, int64(0), TokenCreditOf(owner, testtoken.Key()))
+	tokenBooksEmpty(t)
+
+	// Approved, but the winner does not hold enough.
+	carol2 := testutils.TestAddress("holds nothing")
+	as(cur, bob)
+	testtoken.Transfer(cross(cur), carol2, testtoken.BalanceOf(bob)-1)
+	testtoken.Approve(cross(cur), selfAddr, swapAmount)
+	uassert.AbortsWithMessage(t, cur, "insufficient balance", func() { Deliver(cross(cur), id) })
+	uassert.Equal(t, "funded", StatusOf(id))
+	tokenBooksEmpty(t)
+
+	// The payment moves only when the token does: no release, no claim.
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, "this request settles by delivery", func() { Release(cross(cur), id) })
+	skip(step)
+	as(cur, bob)
+	uassert.AbortsWithMessage(t, cur, "this request settles by delivery", func() { Claim(cross(cur), id) })
+
+	// A request with no token, and a swap where the owner holds the token,
+	// do not settle by delivery.
+	plain := oneOffer(cur, Paying, 100, 60)
+	closeAs(cur, plain, true, 0, 60)
+	as(cur, owner)
+	pay(60)
+	Fund(cross(cur), plain)
+	as(cur, alice)
+	uassert.AbortsWithMessage(t, cur, "this request does not settle by delivery", func() { Deliver(cross(cur), plain) })
+	sale := matchedSwap(cur, Receiving, 100, 120, 150)
+	as(cur, bob)
+	uassert.AbortsWithMessage(t, cur, "this request does not settle by delivery", func() { Deliver(cross(cur), sale) })
+	uassert.AbortsWithMessage(t, cur, "no such request", func() { Deliver(cross(cur), 999999) })
+
+	// Clean up: the sale is paid, and everyone takes their tokens out.
+	as(cur, bob)
+	pay(150)
+	Fund(cross(cur), sale)
+	withdrawTokens(cur, bob)
+	as(cur, dave)
+	Default(cross(cur), id)
+	tokenBooksEmpty(t)
+	booksBalance(t)
+}
+
+func TestWinnerWhoDoesNotDeliverLosesTheDeposit(cur realm, t *testing.T) {
+	fresh()
+	id := matchedSwap(cur, Paying, 100, 80, 60)
+	as(cur, owner)
+	pay(60)
+	Fund(cross(cur), id)
+
+	as(cur, dave)
+	uassert.AbortsWithMessage(t, cur, "the winner still has time to deliver", func() { Default(cross(cur), id) })
+	skip(step)
+	uassert.Equal(t, "winner is late; anyone can default it", Phase(id))
+
+	bobCredit, ownerCredit := CreditOf(bob), CreditOf(owner)
+	as(cur, dave) // anyone can do this
+	Default(cross(cur), id)
+	uassert.Equal(t, "defaulted", StatusOf(id))
+	// The owner has the payment back, with both deposits.
+	uassert.Equal(t, ownerCredit+60+ownerDep+offerDep, CreditOf(owner))
+	uassert.Equal(t, bobCredit, CreditOf(bob))
+	uassert.Equal(t, int64(0), mustRequest(id).payment)
+	booksBalance(t)
+
+	getTokens(cur, bob, swapAmount)
+	as(cur, bob)
+	uassert.AbortsWithMessage(t, cur, "no payment is locked", func() { Deliver(cross(cur), id) })
+	as(cur, dave)
+	uassert.AbortsWithMessage(t, cur, "request is not waiting for payment", func() { Default(cross(cur), id) })
+	tokenBooksEmpty(t)
+}
+
+func TestLateDeliveryStillSettlesIfNobodyDefaultedIt(cur realm, t *testing.T) {
+	fresh()
+	id := matchedSwap(cur, Paying, 100, 80, 60)
+	as(cur, owner)
+	pay(60)
+	Fund(cross(cur), id)
+	skip(step)
+
+	getTokens(cur, bob, swapAmount)
+	as(cur, bob)
+	Deliver(cross(cur), id)
+	uassert.Equal(t, "settled", StatusOf(id))
+	as(cur, dave)
+	uassert.AbortsWithMessage(t, cur, "request is not waiting for payment", func() { Default(cross(cur), id) })
+	withdrawTokens(cur, owner)
+	tokenBooksEmpty(t)
+	booksBalance(t)
+}
+
+func TestWinnerCanGiveADeliverySwapBack(cur realm, t *testing.T) {
+	fresh()
+	id := matchedSwap(cur, Paying, 100, 80, 60)
+	as(cur, owner)
+	pay(60)
+	Fund(cross(cur), id)
+
+	bobCredit, ownerCredit := CreditOf(bob), CreditOf(owner)
+	as(cur, bob)
+	Refund(cross(cur), id)
+	uassert.Equal(t, "refunded", StatusOf(id))
+	uassert.Equal(t, ownerCredit+60+ownerDep, CreditOf(owner))
+	uassert.Equal(t, bobCredit+offerDep, CreditOf(bob))
+	tokenBooksEmpty(t)
+	booksBalance(t)
+}
+
+func TestSwapWhereTheOwnerLocksTheToken(cur realm, t *testing.T) {
+	fresh()
+	getTokens(cur, owner, swapAmount)
+	ownerTokens := testtoken.BalanceOf(owner)
+
+	// The owner sells 250 PTT for GNOT. The highest price wins.
+	id := postSwap(cur, Receiving, 100)
+	// The tokens were locked in the posting call.
+	uassert.Equal(t, ownerTokens-swapAmount, testtoken.BalanceOf(owner))
+	uassert.Equal(t, swapAmount, mustRequest(id).tokensHeld)
+	h, o, b := TokenBooks(testtoken.Key())
+	uassert.Equal(t, swapAmount, h)
+	uassert.Equal(t, int64(0), o)
+	uassert.Equal(t, swapAmount, b)
+
+	offerAs(cur, id, alice, 120, 1)
+	offerAs(cur, id, bob, 150, 2)
+	skip(window)
+	handAs(cur, id, alice, 120, 1)
+	handAs(cur, id, bob, 150, 2)
+	closeAs(cur, id, true, 1, 150)
+	uassert.Equal(t, "matched", StatusOf(id))
+	uassert.Equal(t, bob, mustRequest(id).payer())
+
+	// The winner's payment is the whole settlement.
+	bobTokens := testtoken.BalanceOf(bob)
+	bobCredit, ownerCredit := CreditOf(bob), CreditOf(owner)
+	doneBob, doneOwner := Completed(bob), Completed(owner)
+	as(cur, bob)
+	pay(150)
+	Fund(cross(cur), id)
+
+	uassert.Equal(t, "settled", StatusOf(id))
+	uassert.Equal(t, ownerCredit+150+ownerDep, CreditOf(owner))
+	uassert.Equal(t, bobCredit+offerDep, CreditOf(bob))
+	uassert.Equal(t, swapAmount, TokenCreditOf(bob, testtoken.Key()))
+	uassert.Equal(t, int64(0), mustRequest(id).tokensHeld)
+	uassert.Equal(t, int64(0), mustRequest(id).payment)
+	uassert.Equal(t, doneBob+1, Completed(bob))
+	uassert.Equal(t, doneOwner+1, Completed(owner))
+	booksBalance(t)
+	tokenBooksBalance(t)
+
+	uassert.Equal(t, swapAmount, withdrawTokens(cur, bob))
+	uassert.Equal(t, bobTokens+swapAmount, testtoken.BalanceOf(bob))
+	tokenBooksEmpty(t)
+
+	// Nothing is left to release, claim, refund or default.
+	as(cur, bob)
+	uassert.AbortsWithMessage(t, cur, "no payment is locked", func() { Release(cross(cur), id) })
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, "no payment is locked", func() { Refund(cross(cur), id) })
+	uassert.AbortsWithMessage(t, cur, "request is not waiting for payment", func() { Default(cross(cur), id) })
+	as(cur, bob)
+	claimCoins(150)
+	uassert.AbortsWithMessage(t, cur, "request is not waiting for payment", func() { Fund(cross(cur), id) })
+}
+
+func TestSellingATokenNeedsItApprovedAndHeld(cur realm, t *testing.T) {
+	fresh()
+	setup()
+	seller := testutils.TestAddress("seller")
+	post := func() {
+		Post(cross(cur), "swap", "250 PTT", "", Receiving, sealedLimit(100), plainKey, plainRule, "",
+			window, step, ownerDep, offerDep, testtoken.Key(), swapAmount)
+	}
+	before := Count()
+
+	// No approval.
+	as(cur, seller)
+	testtoken.Faucet(cross(cur))
+	claimCoins(ownerDep)
+	uassert.AbortsWithMessage(t, cur, "insufficient allowance", post)
+	// Approved for less than the amount.
+	as(cur, seller)
+	testtoken.Approve(cross(cur), selfAddr, swapAmount-1)
+	claimCoins(ownerDep)
+	uassert.AbortsWithMessage(t, cur, "insufficient allowance", post)
+	// Approved, but not holding enough.
+	as(cur, seller)
+	testtoken.Transfer(cross(cur), dave, testtoken.BalanceOf(seller)-1)
+	testtoken.Approve(cross(cur), selfAddr, swapAmount)
+	claimCoins(ownerDep)
+	uassert.AbortsWithMessage(t, cur, "insufficient balance", post)
+
+	uassert.Equal(t, before, Count())
+	uassert.Equal(t, int64(1), testtoken.BalanceOf(seller))
+	tokenBooksEmpty(t)
+	booksBalance(t)
+}
+
+// However a sale ends without a deal, the owner's tokens come back.
+func TestLockedTokensGoBackOnEveryEnding(cur realm, t *testing.T) {
+	fresh()
+	key := testtoken.Key()
+	returned := func(name string, id uint64) {
+		t.Helper()
+		uassert.Equal(t, int64(0), mustRequest(id).tokensHeld, name)
+		uassert.Equal(t, swapAmount, TokenCreditOf(owner, key), name)
+		tokenBooksBalance(t)
+		uassert.Equal(t, swapAmount, withdrawTokens(cur, owner), name)
+		tokenBooksEmpty(t)
+		booksBalance(t)
+	}
+
+	// Cancelled.
+	id := postSwap(cur, Receiving, 100)
+	as(cur, owner)
+	Cancel(cross(cur), id)
+	returned("cancelled", id)
+
+	// Nobody offered.
+	id = postSwap(cur, Receiving, 100)
+	skip(window)
+	as(cur, owner)
+	Close(cross(cur), id, false, 0, 0, "")
+	returned("no offers", id)
+
+	// An offer came, and was never handed over.
+	id = postSwap(cur, Receiving, 100)
+	offerAs(cur, id, alice, 150, 1)
+	skip(window + step)
+	as(cur, owner)
+	Close(cross(cur), id, false, 0, 0, "")
+	returned("offer not handed over", id)
+
+	// The best offer did not meet the limit.
+	id = postSwap(cur, Receiving, 100)
+	offerAs(cur, id, alice, 90, 1)
+	skip(window)
+	handAs(cur, id, alice, 90, 1)
+	closeAs(cur, id, false, 0, 0)
+	returned("no deal", id)
+
+	// The owner never closed. The deposit is lost; the tokens are not.
+	id = postSwap(cur, Receiving, 100)
+	offerAs(cur, id, alice, 150, 1)
+	skip(window)
+	handAs(cur, id, alice, 150, 1)
+	skip(2 * step)
+	as(cur, dave)
+	Expire(cross(cur), id)
+	uassert.Equal(t, "expired", StatusOf(id))
+	returned("expired", id)
+
+	// Expired with nothing handed over.
+	id = postSwap(cur, Receiving, 100)
+	skip(window + 2*step)
+	as(cur, dave)
+	Expire(cross(cur), id)
+	uassert.Equal(t, "no offers", StatusOf(id))
+	returned("expired with no offers", id)
+
+	// The winner never paid.
+	id = matchedSwap(cur, Receiving, 100, 120, 150)
+	skip(step)
+	ownerCredit, bobCredit := CreditOf(owner), CreditOf(bob)
+	as(cur, dave)
+	Default(cross(cur), id)
+	uassert.Equal(t, "defaulted", StatusOf(id))
+	uassert.Equal(t, ownerCredit+ownerDep+offerDep, CreditOf(owner))
+	uassert.Equal(t, bobCredit, CreditOf(bob))
+	returned("winner did not pay", id)
+}
+
+func TestPostTokenGuards(cur realm, t *testing.T) {
+	fresh()
+	setup()
+	as(cur, owner)
+	claimCoins(ownerDep)
+	key := testtoken.Key()
+	try := func(msg, kind, token string, amount int64) {
+		t.Helper()
+		uassert.AbortsWithMessage(t, cur, msg, func() {
+			Post(cross(cur), kind, "t", "", Paying, sealedLimit(100), plainKey, plainRule, "",
+				window, step, ownerDep, offerDep, token, amount)
+		})
+	}
+	try("a token amount needs a token", "swap", "", 5)
+	try("a token amount needs a token", "job", "", 5)
+	try("only a swap can name a token", "job", key, swapAmount)
+	try("only a swap can name a token", "other", key, swapAmount)
+	try("unknown token", "swap", "gno.land/r/nobody/token.NOPE", swapAmount)
+	try("unknown token", "swap", "PTT", swapAmount)
+	try("unknown token", "swap", key+strings.Repeat("x", MaxToken), swapAmount)
+	try("token amount out of range", "swap", key, 0)
+	try("token amount out of range", "swap", key, -1)
+	try("token amount out of range", "swap", key, MaxAmount+1)
+
+	// A swap with no token is still fine: it settles like a job.
+	as(cur, owner)
+	pay(ownerDep)
+	id := Post(cross(cur), "swap", "Naira for GNOT", "", Paying, sealedLimit(100), plainKey, plainRule, "",
+		window, step, ownerDep, offerDep, "", 0)
+	uassert.True(t, strings.Contains(RequestJSON(id), `"token":"","tokenAmount":0,"tokensHeld":0`))
+	booksBalance(t)
+}
+
+func TestWithdrawTokensGuards(cur realm, t *testing.T) {
+	fresh()
+	key := testtoken.Key()
+	as(cur, carol)
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { WithdrawTokens(cross(cur), key) })
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { WithdrawTokens(cross(cur), "no.such.TOKEN") })
+
+	id := postSwap(cur, Receiving, 100)
+	as(cur, owner)
+	Cancel(cross(cur), id)
+	// Only the person owed can take them, and only for the right token.
+	as(cur, carol)
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { WithdrawTokens(cross(cur), key) })
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { WithdrawTokens(cross(cur), "no.such.TOKEN") })
+	claimCoins(1)
+	uassert.AbortsWithMessage(t, cur, "this call takes no coins", func() { WithdrawTokens(cross(cur), key) })
+
+	before := testtoken.BalanceOf(owner)
+	uassert.Equal(t, swapAmount, withdrawTokens(cur, owner))
+	uassert.Equal(t, before+swapAmount, testtoken.BalanceOf(owner))
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, "nothing to withdraw", func() { WithdrawTokens(cross(cur), key) })
+	tokenBooksEmpty(t)
+
+	uassert.Equal(t, selfAddr, Address())
+	h, o, b := TokenBooks("no.such.TOKEN")
+	uassert.Equal(t, int64(0), h+o+b)
+}
+
+func TestRenderShowsTheSwap(cur realm, t *testing.T) {
+	fresh()
+	id := postSwap(cur, Paying, 100)
+	page := Render(utoa(id))
+	uassert.True(t, strings.Contains(page, "| Swap | The owner pays GNOT for 250 PTT. The winner delivers it. |"))
+	// The token's name is written with its dots escaped, so it stays plain text.
+	uassert.True(t, strings.Contains(page, `/parley/testtoken\.PTT |`))
+
+	sale := postSwap(cur, Receiving, 100)
+	page = Render(utoa(sale))
+	uassert.True(t, strings.Contains(page, "| Swap | The owner sells 250 PTT for GNOT. The tokens are locked here. |"))
+	as(cur, owner)
+	Cancel(cross(cur), sale)
+	withdrawTokens(cur, owner)
+
+	// A request with no token says nothing about a swap.
+	uassert.False(t, strings.Contains(Render(utoa(post(cur, Paying, 100, ""))), "| Swap |"))
+
+	uassert.Equal(t, "250 PTT", tokenUnits(testtoken.Key(), 250000000))
+	uassert.Equal(t, "0.5 PTT", tokenUnits(testtoken.Key(), 500000))
+	uassert.Equal(t, "0.000001 PTT", tokenUnits(testtoken.Key(), 1))
+	uassert.Equal(t, "1.25 PTT", tokenUnits(testtoken.Key(), 1250000))
+	uassert.Equal(t, "7", tokenUnits("no.such.TOKEN", 7))
+	tokenBooksEmpty(t)
 }

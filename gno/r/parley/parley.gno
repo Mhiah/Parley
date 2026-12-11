@@ -4,6 +4,8 @@ import (
 	"chain"
 	"time"
 	"unicode/utf8"
+
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 func now() int64 { return time.Now().Unix() }
@@ -53,7 +55,22 @@ func validKind(k string) bool {
 //	              confirming), in seconds
 //	ownerDeposit  the owner's deposit, in ugnot
 //	offerDeposit  the deposit each offer must carry, in ugnot
-func Post(cur realm, kind, title, details string, direction int, sealed, ownerKey, privacyRule, offerRuleList string, offerWindow, step, ownerDeposit, offerDeposit int64) uint64 {
+//	token         for a swap that moves a token: its name in the token
+//	              registry; otherwise ""
+//	tokenAmount   how much of the token changes hands, in its smallest
+//	              unit; 0 with no token
+//
+// A swap that names a token settles in one step, with no trust between the
+// two sides:
+//
+//   - Paying: the owner pays ugnot for the token. After closing, the owner
+//     locks the payment with Fund, and the winner brings the token with
+//     Deliver, which pays the winner in the same step.
+//   - Receiving: the owner sells the token for ugnot. The owner's tokens
+//     are locked here by this call, so the owner must first approve this
+//     realm's address for tokenAmount. After closing, the winner's Fund
+//     pays the owner and hands the winner the tokens in the same step.
+func Post(cur realm, kind, title, details string, direction int, sealed, ownerKey, privacyRule, offerRuleList string, offerWindow, step, ownerDeposit, offerDeposit int64, token string, tokenAmount int64) uint64 {
 	enter()
 	caller := cur.Previous()
 
@@ -96,13 +113,38 @@ func Post(cur realm, kind, title, details string, direction int, sealed, ownerKe
 	if offerDeposit < MinOfferDeposit || offerDeposit > MaxDeposit {
 		panic("offer deposit out of range")
 	}
+	if token == "" {
+		if tokenAmount != 0 {
+			panic("a token amount needs a token")
+		}
+	} else {
+		if kind != "swap" {
+			panic("only a swap can name a token")
+		}
+		if len(token) > MaxToken || grc20reg.Get(token) == nil {
+			panic("unknown token")
+		}
+		if tokenAmount <= 0 || tokenAmount > MaxAmount {
+			panic("token amount out of range")
+		}
+	}
 	// Another realm's code runs here, before anything is changed.
 	q := PostQuery{Owner: caller.Address(), Direction: direction, Sealed: sealed, OwnerKey: ownerKey}
 	if !askPost(privacyRule, q) {
 		panic("the privacy rule refused this sealed limit or owner key")
 	}
 
-	takeExact(caller.IsUserCall(), ownerDeposit)
+	checkExact(caller.IsUserCall(), ownerDeposit)
+	var tokensHeld int64
+	if token != "" && direction == Receiving {
+		// The owner is selling the token: lock it now, so the winner's
+		// payment can never be left waiting for it. This is the last thing
+		// that can fail, and it comes before any of this realm's own books
+		// are touched.
+		pullTokens(0, cur, token, caller.Address(), tokenAmount)
+		tokensHeld = tokenAmount
+	}
+	held += ownerDeposit
 
 	lastID++
 	t := now()
@@ -126,6 +168,9 @@ func Post(cur realm, kind, title, details string, direction int, sealed, ownerKe
 		proofEnd:     t + offerWindow + 2*step,
 		status:       StatusOpen,
 		winner:       -1,
+		token:        token,
+		tokenAmount:  tokenAmount,
+		tokensHeld:   tokensHeld,
 	}
 	requests.Set(key(r.id), r)
 	chain.Emit("RequestPosted", "id", utoa(r.id), "owner", r.owner.String(), "kind", kind)
@@ -153,6 +198,7 @@ func Cancel(cur realm, id uint64) {
 	dep := r.ownerDeposit
 	r.ownerDeposit = 0
 	credit(r.owner, dep)
+	returnTokens(r)
 	r.status = StatusCancelled
 	chain.Emit("RequestCancelled", "id", utoa(id))
 }
@@ -335,6 +381,7 @@ func Close(cur realm, id uint64, meets bool, winner int, amount int64, proof str
 		dep := r.ownerDeposit
 		r.ownerDeposit = 0
 		credit(r.owner, dep)
+		returnTokens(r)
 		r.status = StatusNoDeal
 		chain.Emit("RequestClosed", "id", utoa(id), "result", "no deal")
 		return
@@ -359,6 +406,7 @@ func endWithNoOffers(r *request) {
 		o.deposit = 0
 	}
 	credit(r.owner, total)
+	returnTokens(r)
 	r.status = StatusNoOffers
 	chain.Emit("RequestClosed", "id", utoa(r.id), "result", "no offers")
 }
@@ -403,6 +451,8 @@ func Expire(cur realm, id uint64) {
 		o.deposit = 0
 		credit(o.filler, pay)
 	}
+	// The owner loses the deposit for not closing, not the tokens.
+	returnTokens(r)
 	r.status = StatusExpired
 	chain.Emit("RequestExpired", "id", utoa(id))
 }
