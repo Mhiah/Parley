@@ -134,7 +134,7 @@ func Verify(vk VerifyingKey, proof Proof, inputs [][]byte) bool {
 		return false
 	}
 	for _, in := range inputs {
-		if len(in) != FieldSize || !less(in, scalarModulus) {
+		if !InField(in) {
 			return false
 		}
 	}
@@ -168,6 +168,14 @@ func Verify(vk VerifyingKey, proof Proof, inputs [][]byte) bool {
 	input = append(input, vk.Delta...)
 
 	return isOne(bn254.PairingCheck(input))
+}
+
+// InField reports whether b is exactly 32 bytes and a number below the
+// scalar modulus, which is what every public input of a proof must be. A
+// realm can use it to refuse, early, a value that no proof could ever be
+// checked against.
+func InField(b []byte) bool {
+	return len(b) == FieldSize && less(b, scalarModulus)
 }
 
 // g1Add returns p + q. ok is false if either input is not a 64-byte point on

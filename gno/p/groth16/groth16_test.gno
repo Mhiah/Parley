@@ -7,9 +7,9 @@ import (
 )
 
 // The key and proofs below are real: they were made by snarkjs from the
-// hidden-limit circuit in /circuits with the committed key files
-// (scripts/make_vectors.js prints them). Public inputs are, in order:
-// meets, commitment, amount, direction, context.
+// small hidden-limit circuit in /circuits/checker-test with its committed
+// key files (make_vectors.js in that folder prints them). Public inputs
+// are, in order: meets, commitment, amount, direction, context.
 
 func unhex(s string) []byte {
 	b, err := hex.DecodeString(s)
@@ -442,5 +442,29 @@ func TestCurveFailureIsAnEmptySlice(t *testing.T) {
 	}
 	if _, ok := g1Mul(gen, field(5)[:31]); ok {
 		t.Errorf("g1Mul accepted a short scalar")
+	}
+}
+
+func TestInField(t *testing.T) {
+	one := make([]byte, FieldSize)
+	one[FieldSize-1] = 1
+	if !InField(make([]byte, FieldSize)) || !InField(one) {
+		t.Fatal("0 and 1 are field elements")
+	}
+	// The largest field element is the modulus minus one.
+	top := append([]byte(nil), scalarModulus...)
+	top[FieldSize-1]--
+	if !InField(top) {
+		t.Fatal("modulus - 1 is a field element")
+	}
+	if InField(scalarModulus) {
+		t.Fatal("the modulus itself is not a field element")
+	}
+	all := bytes.Repeat([]byte{0xff}, FieldSize)
+	if InField(all) {
+		t.Fatal("a number above the modulus is not a field element")
+	}
+	if InField(nil) || InField(one[1:]) || InField(append([]byte{0}, one...)) {
+		t.Fatal("only 32-byte values are field elements")
 	}
 }
