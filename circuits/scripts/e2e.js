@@ -81,8 +81,13 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "parley-e2e-"));
 // ---- talking to the chain ----
 
 function gnokey(args, input = "\n") {
-  const r = spawnSync(GNOKEY, args, { input, encoding: "utf8", env: process.env });
+  const r = spawnSync(GNOKEY, args, { input, encoding: "utf8", env: process.env, timeout: 180000 });
   return { ok: r.status === 0, out: (r.stdout || "") + (r.stderr || "") };
+}
+
+// pause blocks for a moment. Only used between retries of a read.
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function addressOf(acct) {
@@ -131,7 +136,11 @@ function multi(acct, calls) {
   fs.writeFileSync(file, JSON.stringify({ msg: msgs, fee, signatures: null, memo: "" }));
   // A signature covers the signer's account number and how many
   // transactions they have sent, so read both from the chain first.
-  const info = gnokey(["query", `auth/accounts/${addressOf(acct)}`, "-remote", REMOTE]).out;
+  let info = "";
+  for (let attempt = 0; attempt < 6 && !/"sequence"/.test(info); attempt++) {
+    if (attempt > 0) pause(5000);
+    info = gnokey(["query", `auth/accounts/${addressOf(acct)}`, "-remote", REMOTE]).out;
+  }
   const number = info.match(/"account_number":\s*"(\d+)"/);
   const sequence = info.match(/"sequence":\s*"(\d+)"/);
   if (!number || !sequence) throw new Error(`could not read the account of ${acct.name}:\n${info}`);
@@ -156,7 +165,14 @@ function view(expr, pkg = PARLEY) {
 
 // views returns every result of a read-only expression, as text.
 function views(expr, pkg = PARLEY) {
-  const r = gnokey(["query", "vm/qeval", "-remote", REMOTE, "-data", `${pkg}.${expr}`]);
+  // Reads change nothing, so a read that fails is simply tried again. A
+  // public RPC drops a request now and then.
+  let r;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    r = gnokey(["query", "vm/qeval", "-remote", REMOTE, "-data", `${pkg}.${expr}`]);
+    if (r.ok) break;
+    pause(5000);
+  }
   if (!r.ok) throw new Error(`query failed: ${expr}\n${r.out}`);
   const data = r.out.slice(r.out.indexOf("data: ") + 6);
   const out = [];
