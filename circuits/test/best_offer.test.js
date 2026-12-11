@@ -70,7 +70,8 @@ for (const [name, amounts, limit, direction, meets, winner, amount] of table) {
 test("a full request: the best offer in the last slot wins", async () => {
   const amounts = [];
   for (let i = 0; i < z.SLOTS; i++) amounts.push(1000n - BigInt(i));
-  await expectClose("full, paying", { amounts, limit: 990n, direction: z.PAYING }, { meets: true, winner: z.SLOTS - 1, amount: 985n });
+  const lowest = 1000n - BigInt(z.SLOTS - 1);
+  await expectClose("full, paying", { amounts, limit: 990n, direction: z.PAYING }, { meets: true, winner: z.SLOTS - 1, amount: lowest });
 });
 
 test("a full request: the best offer in the first slot wins", async () => {

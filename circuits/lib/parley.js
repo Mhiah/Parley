@@ -17,7 +17,7 @@ const SUBORDER = 273603035897990940278080071815715938607681397215856725920021566
 
 const PAYING = 0n; // the owner pays: the lowest offer is best
 const RECEIVING = 1n; // the owner receives: the highest offer is best
-const SLOTS = 16; // offers one request can hold; must match best_offer.circom
+const SLOTS = 32; // offers one request can hold; must match best_offer.circom
 const MAX_AMOUNT = (1n << 62n) - 1n; // must match sealed_offer.circom and the chain program
 const MAX_LIMIT = (1n << 64n) - 1n;
 

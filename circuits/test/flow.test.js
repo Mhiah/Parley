@@ -92,14 +92,17 @@ test("a sale: the highest offer is below the limit, so nothing is shown", async 
   }
 });
 
-test("a full request of 16 offers closes", async () => {
+test("a full request, every slot taken, closes", async () => {
   const secret = z.randomField();
   const limit = 1_000n;
   const record = publicRecord(await z.ownerKeys(secret), limit, z.RECEIVING);
   for (let i = 0; i < z.SLOTS; i++) await makeOffer(record, 2_000n + BigInt((i * 7) % z.SLOTS), 300n + BigInt(i));
   const { told } = await closeRequest(record, secret, limit, 502n);
-  // (i * 7) % 16 is largest, 15, at i = 9.
-  assert.deepStrictEqual(told, { meets: true, winner: 9, amount: 2_015n });
+  // Work out the expected winner the plain way: the largest amount, and the
+  // earliest slot that holds it.
+  let winner = 0;
+  for (let i = 1; i < z.SLOTS; i++) if ((i * 7) % z.SLOTS > (winner * 7) % z.SLOTS) winner = i;
+  assert.deepStrictEqual(told, { meets: true, winner, amount: 2_000n + BigInt((winner * 7) % z.SLOTS) });
 });
 
 test("someone without the owner's secret cannot read any offer", async () => {

@@ -127,4 +127,4 @@ template BestOffer(N) {
     contextSquared <== context * context;
 }
 
-component main {public [sealedLimit, direction, context, commitments]} = BestOffer(16);
+component main {public [sealedLimit, direction, context, commitments]} = BestOffer(32);

@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=build
 KEYS=keys
-POWER=14 # the setup supports circuits of up to 2^14 constraints
+POWER=15 # the setup supports circuits of up to 2^15 constraints
 mkdir -p "$OUT" "$KEYS"
 
 CIRCUITS=("$@")
