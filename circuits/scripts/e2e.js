@@ -5,7 +5,8 @@
 // What it does: an owner posts a paying request with a hidden limit; three
 // fillers send sealed offers; each hands over a locked copy with a proof;
 // the owner reads them, closes with one proof, pays the winner; everyone
-// withdraws. Along the way it tries things that must be refused.
+// withdraws. Along the way it tries things that must be refused. If the two
+// offer rules are named, it then checks that each decides who may offer.
 //
 // It needs gnokey and four funded accounts. Everything comes from the
 // environment, so the same script runs on a local chain or a testnet:
@@ -15,6 +16,8 @@
 //   CHAINID      chain id                           (default: dev)
 //   PARLEY       realm path of the main program
 //   RULE         realm path of the privacy rule
+//   APPROVED     realm path of the approved-fillers offer rule   (optional)
+//   TRACKRECORD  realm path of the track-record offer rule       (optional)
 //   OWNER        "<key name>@<gnokey home>" of the owner
 //   FILLERS      three of the same, comma separated
 //   WINDOW       offer window in seconds            (default: 60)
@@ -34,6 +37,8 @@ const REMOTE = env("REMOTE", "127.0.0.1:26657");
 const CHAINID = env("CHAINID", "dev");
 const PARLEY = env("PARLEY");
 const RULE = env("RULE");
+const APPROVED = env("APPROVED");
+const TRACKRECORD = env("TRACKRECORD");
 const WINDOW = Number(env("WINDOW", "60"));
 const STEP = Number(env("STEP", "60"));
 const GAS_WANTED = env("GAS_WANTED", "200000000");
@@ -68,8 +73,8 @@ function addressOf(acct) {
 }
 
 // call sends one transaction. It returns {ok, out, gas}.
-function call(acct, func, args, send) {
-  const a = ["maketx", "call", "-pkgpath", PARLEY, "-func", func];
+function call(acct, func, args, send, pkg = PARLEY) {
+  const a = ["maketx", "call", "-pkgpath", pkg, "-func", func];
   for (const v of args) a.push("-args", String(v));
   if (send) a.push("-send", `${send}ugnot`);
   a.push("-gas-fee", GAS_FEE, "-gas-wanted", GAS_WANTED, "-broadcast", "-chainid", CHAINID,
@@ -81,13 +86,15 @@ function call(acct, func, args, send) {
 
 // view runs a read-only expression in the main program and returns its
 // first result as text.
-function view(expr) {
-  const r = gnokey(["query", "vm/qeval", "-remote", REMOTE, "-data", `${PARLEY}.${expr}`]);
+function view(expr, pkg = PARLEY) {
+  const r = gnokey(["query", "vm/qeval", "-remote", REMOTE, "-data", `${pkg}.${expr}`]);
   if (!r.ok) throw new Error(`query failed: ${expr}\n${r.out}`);
   const str = r.out.match(/data: \((".*") string\)/s);
   if (str) return JSON.parse(str[1]);
   const num = r.out.match(/data: \((-?\d+) [a-z0-9]+\)/);
   if (num) return num[1];
+  const bool = r.out.match(/data: \((true|false) bool\)/);
+  if (bool) return bool[1];
   throw new Error(`could not read the answer to ${expr}:\n${r.out}`);
 }
 
@@ -229,6 +236,47 @@ async function waitUntil(id, field) {
   for (let i = 0; i < 3; i++) must(call(fillers[i], "Withdraw", []), `Withdraw by filler ${i}`);
   for (const a of [ownerAddr, ...fillerAddrs]) assert.strictEqual(view(`CreditOf("${a}")`), "0");
   mustRefuse(call(owner, "Withdraw", []), "a second withdrawal", "nothing to withdraw");
+
+  if (APPROVED && TRACKRECORD) {
+    step("Offer rules decide who may offer");
+    const refusedByRule = "an offer rule refused this offer";
+    const seal = z.hex32(z.seal(1n, 1n));
+    const postWith = (rules) => {
+      const args = postArgs(z.encodeKey(keys.publicKey));
+      args[7] = rules;
+      const names = rules.split(",").map((x) => x.split("/").pop()).join(" + ");
+      const r = must(call(owner, "Post", args, OWNER_DEPOSIT), `Post naming ${names}`);
+      return Number(r.out.match(/\((\d+) uint64\)/)[1]);
+    };
+    const approved = (i) => view(`IsApproved("${ownerAddr}","${fillerAddrs[i]}")`, APPROVED) === "true";
+    const approve = (i) => {
+      if (!approved(i)) must(call(owner, "Approve", [fillerAddrs[i]], 0, APPROVED), `the owner approves filler ${i}`);
+    };
+
+    // Approved fillers: filler 0 is on the owner's list, filler 2 is not.
+    approve(0);
+    let rid = postWith(APPROVED);
+    mustRefuse(call(fillers[2], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone not approved", refusedByRule);
+    must(call(fillers[0], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from an approved filler");
+
+    // Track record: filler 1 was paid in the deal above; filler 2 has
+    // never finished a deal.
+    assert.ok(Number(view(`Completed("${fillerAddrs[1]}")`)) >= 1);
+    assert.strictEqual(view(`Completed("${fillerAddrs[2]}")`), "0");
+    rid = postWith(TRACKRECORD);
+    mustRefuse(call(fillers[2], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone with no finished deal", refusedByRule);
+    must(call(fillers[1], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone with a finished deal");
+
+    // Both rules on one request: both must agree.
+    rid = postWith(`${APPROVED},${TRACKRECORD}`);
+    mustRefuse(call(fillers[2], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone who meets neither rule", refusedByRule);
+    mustRefuse(call(fillers[0], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone approved but with no finished deal", refusedByRule);
+    if (!approved(1)) {
+      mustRefuse(call(fillers[1], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone with a finished deal who is not approved", refusedByRule);
+    }
+    approve(1);
+    must(call(fillers[1], "Offer", [rid, seal], OFFER_DEPOSIT), "an offer from someone approved and with a finished deal");
+  }
 
   console.log("\nEND TO END: PASSED");
   process.exit(0);
