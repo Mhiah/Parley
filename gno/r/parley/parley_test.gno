@@ -3,6 +3,8 @@ package parley
 import (
 	"chain"
 	"chain/banker"
+	"chain/runtime"
+	"crypto/sha256"
 	"encoding/hex"
 	"strconv"
 	"strings"
@@ -13,18 +15,27 @@ import (
 	"gno.land/p/nt/uassert/v0"
 )
 
-// These tests use a plain stand-in for the limit rule so every path of the
+// These tests use a plain stand-in for the privacy rule so every path of the
 // request flow can be exercised without making zero-knowledge proofs. The
 // real rule is tested in its own realm, with real proofs.
 //
-// The stand-in reads the "sealed" limit as the hex of a decimal number, and
-// accepts a claim only when it is true and the proof is the word below.
+// The stand-in keeps the same shape as the real rule, with nothing hidden:
+//
+//	sealed limit   the hex of the limit written as a decimal number
+//	owner key      the fixed value plainKey
+//	sealed offer   the hex of "<amount>:<n>", n being any number
+//	locked copy    lockedPrefix followed by the sealed offer
+//	proof          the context the proof must be bound to
+//
+// So a "proof" made for one filler or one request is refused for another,
+// which is what the real proofs do too.
 
 const (
-	plainRule = "gno.land/r/test/plainlimit"
-	aliceOnly = "gno.land/r/test/aliceonly"
-	noBob     = "gno.land/r/test/nobob"
-	goodProof = "aa"
+	plainRule    = "gno.land/r/test/plain"
+	aliceOnly    = "gno.land/r/test/aliceonly"
+	noBob        = "gno.land/r/test/nobob"
+	plainKey     = "0b0b"
+	lockedPrefix = "10cced"
 
 	ownerDep int64 = 2000000
 	offerDep int64 = 500000
@@ -42,26 +53,85 @@ var (
 	rulesReady bool
 )
 
+func plainLimit(sealed string) (int64, bool) {
+	raw, err := hex.DecodeString(sealed)
+	if err != nil {
+		return 0, false
+	}
+	limit, err := strconv.ParseInt(string(raw), 10, 64)
+	return limit, err == nil
+}
+
+func plainAmount(seal string) (int64, bool) {
+	raw, err := hex.DecodeString(seal)
+	if err != nil {
+		return 0, false
+	}
+	parts := strings.Split(string(raw), ":")
+	if len(parts) != 2 {
+		return 0, false
+	}
+	amount, err := strconv.ParseInt(parts[0], 10, 64)
+	return amount, err == nil && amount > 0
+}
+
+func plainPost(q PostQuery) bool {
+	_, ok := plainLimit(q.Sealed)
+	return ok && q.OwnerKey == plainKey
+}
+
+func plainHandOver(q HandOverQuery) bool {
+	_, ok := plainAmount(q.Seal)
+	return ok && q.OwnerKey == plainKey && q.Locked == lockedPrefix+q.Seal && q.Proof == q.Context
+}
+
+// plainClose works out the answer the slow, obvious way and accepts the
+// owner's claim only when it is exactly that answer.
+func plainClose(q CloseQuery) bool {
+	limit, ok := plainLimit(q.Sealed)
+	if !ok || q.Proof != q.Context {
+		return false
+	}
+	seals := strings.Split(q.Seals, ",")
+	if len(seals) != MaxOffers {
+		return false
+	}
+	best := -1
+	var bestAmount int64
+	for i, s := range seals {
+		if s == "" {
+			continue
+		}
+		amount, ok := plainAmount(s)
+		if !ok {
+			return false
+		}
+		better := best == -1 ||
+			(q.Direction == Paying && amount < bestAmount) ||
+			(q.Direction == Receiving && amount > bestAmount)
+		if better {
+			best, bestAmount = i, amount
+		}
+	}
+	if best == -1 {
+		return false
+	}
+	meets := bestAmount <= limit
+	if q.Direction == Receiving {
+		meets = bestAmount >= limit
+	}
+	if !meets {
+		return !q.Meets && q.Winner == 0 && q.Amount == 0
+	}
+	return q.Meets && q.Winner == best && q.Amount == bestAmount
+}
+
 func setup() {
 	if rulesReady {
 		return
 	}
 	rulesReady = true
-	limitRules.Set(plainRule, LimitRule(func(q LimitQuery) bool {
-		raw, err := hex.DecodeString(q.Sealed)
-		if err != nil {
-			return false
-		}
-		limit, err := strconv.ParseInt(string(raw), 10, 64)
-		if err != nil || q.Proof != goodProof {
-			return false
-		}
-		meets := q.Amount <= limit
-		if q.Direction == Receiving {
-			meets = q.Amount >= limit
-		}
-		return meets == q.Meets
-	}))
+	privacyRules.Set(plainRule, &privacyRule{post: plainPost, handOver: plainHandOver, closing: plainClose})
 	offerRules.Set(aliceOnly, OfferRule(func(q OfferQuery) bool { return q.Filler == alice }))
 	offerRules.Set(noBob, OfferRule(func(q OfferQuery) bool { return q.Filler != bob }))
 }
@@ -82,9 +152,8 @@ func fresh() {
 
 func sealedLimit(limit int64) string { return hex.EncodeToString([]byte(itoa(limit))) }
 
-func salt(n int) string {
-	const digits = "0123456789abcdef"
-	return strings.Repeat(string(digits[n%16])+string(digits[(n/16)%16]), 32)
+func seal(amount int64, n int) string {
+	return hex.EncodeToString([]byte(itoa(amount) + ":" + itoa(int64(n))))
 }
 
 // as makes the next calls come straight from a user, with no coins attached.
@@ -138,7 +207,7 @@ func post(cur realm, direction int, limit int64, rules string) uint64 {
 	as(cur, owner)
 	pay(ownerDep)
 	id := Post(cross(cur), "job", "Logo for a bakery", "Two concepts, vector files.", direction,
-		sealedLimit(limit), plainRule, rules, window, step, ownerDep, offerDep)
+		sealedLimit(limit), plainKey, plainRule, rules, window, step, ownerDep, offerDep)
 	as(cur, owner)
 	return id
 }
@@ -146,22 +215,23 @@ func post(cur realm, direction int, limit int64, rules string) uint64 {
 func offerAs(cur realm, id uint64, who address, amount int64, n int) {
 	as(cur, who)
 	pay(offerDep)
-	Offer(cross(cur), id, OfferSeal(id, who, amount, salt(n)))
+	Offer(cross(cur), id, seal(amount, n))
 	as(cur, who)
 }
 
-func openAs(cur realm, id uint64, who address, amount int64, n int) {
+func handAs(cur realm, id uint64, who address, amount int64, n int) {
 	as(cur, who)
-	Open(cross(cur), id, amount, salt(n))
+	HandOver(cross(cur), id, lockedPrefix+seal(amount, n), HandOverContext(id, who))
 }
 
-func closeAs(cur realm, id uint64, meets bool) {
+// closeAs closes as the owner. With meets false, winner and amount are 0.
+func closeAs(cur realm, id uint64, meets bool, winner int, amount int64) {
 	as(cur, owner)
-	Close(cross(cur), id, meets, goodProof)
+	Close(cross(cur), id, meets, winner, amount, closeContext(id))
 }
 
 // threeOffers posts a request, takes offers from alice, bob and carol, and
-// moves to the opening window.
+// moves to the hand-over window.
 func threeOffers(cur realm, direction int, limit, a, b, c int64) uint64 {
 	id := post(cur, direction, limit, "")
 	offerAs(cur, id, alice, a, 1)
@@ -171,19 +241,28 @@ func threeOffers(cur realm, direction int, limit, a, b, c int64) uint64 {
 	return id
 }
 
+// oneOffer posts a request, takes alice's offer and hands it over.
+func oneOffer(cur realm, direction int, limit, amount int64) uint64 {
+	id := post(cur, direction, limit, "")
+	offerAs(cur, id, alice, amount, 1)
+	skip(window)
+	handAs(cur, id, alice, amount, 1)
+	return id
+}
+
 func TestPayingRequestFromStartToFinish(cur realm, t *testing.T) {
 	fresh()
 	id := threeOffers(cur, Paying, 100, 80, 60, 120)
 	booksBalance(t)
-	uassert.Equal(t, "opening offers", Phase(id))
+	uassert.Equal(t, "handing over offers", Phase(id))
 
-	openAs(cur, id, alice, 80, 1)
-	openAs(cur, id, bob, 60, 2)
-	openAs(cur, id, carol, 120, 3)
+	handAs(cur, id, alice, 80, 1)
+	handAs(cur, id, bob, 60, 2)
+	handAs(cur, id, carol, 120, 3)
 	uassert.Equal(t, "waiting for the owner to close", Phase(id))
 
-	// The lowest offer, bob's 60, is best and meets the limit of 100.
-	closeAs(cur, id, true)
+	// The lowest offer, bob's 60 in slot 1, is best and meets the limit of 100.
+	closeAs(cur, id, true, 1, 60)
 	booksBalance(t)
 	uassert.Equal(t, "matched", StatusOf(id))
 	r := mustRequest(id)
@@ -212,6 +291,8 @@ func TestPayingRequestFromStartToFinish(cur realm, t *testing.T) {
 	uassert.Equal(t, ownerCreditBefore+ownerDep, CreditOf(owner))
 	uassert.Equal(t, int64(0), r.payment)
 	uassert.Equal(t, int64(0), r.ownerDeposit)
+	uassert.Equal(t, 1, Completed(owner))
+	uassert.Equal(t, 1, Completed(bob))
 
 	// Real coins leave only through Withdraw.
 	before := walletOf(bob)
@@ -226,12 +307,12 @@ func TestPayingRequestFromStartToFinish(cur realm, t *testing.T) {
 func TestReceivingRequestFromStartToFinish(cur realm, t *testing.T) {
 	fresh()
 	id := threeOffers(cur, Receiving, 100, 90, 150, 120)
-	openAs(cur, id, alice, 90, 1)
-	openAs(cur, id, bob, 150, 2)
-	openAs(cur, id, carol, 120, 3)
+	handAs(cur, id, alice, 90, 1)
+	handAs(cur, id, bob, 150, 2)
+	handAs(cur, id, carol, 120, 3)
 
 	// The highest offer, bob's 150, is best and meets the limit of 100.
-	closeAs(cur, id, true)
+	closeAs(cur, id, true, 1, 150)
 	r := mustRequest(id)
 	uassert.Equal(t, bob, r.offers[r.winner].filler)
 	uassert.Equal(t, bob, r.payer())
@@ -254,23 +335,56 @@ func TestReceivingRequestFromStartToFinish(cur realm, t *testing.T) {
 	uassert.Equal(t, bobBefore+offerDep, CreditOf(bob))
 }
 
+// The point of sealed offers: once a request is closed, the realm holds the
+// winning amount and nothing about any other offer.
+func TestLosingOffersAreNeverStoredOrShown(cur realm, t *testing.T) {
+	fresh()
+	id := threeOffers(cur, Paying, 2000000, 1500000, 1250000, 1750000)
+	handAs(cur, id, alice, 1500000, 1)
+	handAs(cur, id, bob, 1250000, 2)
+	handAs(cur, id, carol, 1750000, 3)
+	closeAs(cur, id, true, 1, 1250000)
+
+	// The realm has no place to keep an offer's amount.
+	uassert.False(t, strings.Contains(OffersJSON(id), "amount"))
+	// The one amount it does hold is the winner's.
+	uassert.True(t, strings.Contains(RequestJSON(id), `"winner":1,"amount":1250000`))
+	page := Render(utoa(id))
+	uassert.True(t, strings.Contains(page, "1.25 GNOT (won)"))
+	uassert.False(t, strings.Contains(page, "1.5 GNOT"), "a losing amount is on the page")
+	uassert.False(t, strings.Contains(page, "1.75 GNOT"), "a losing amount is on the page")
+	uassert.False(t, strings.Contains(page, "2 GNOT |"), "the limit is on the page")
+
+	// With no deal, not even the best amount is kept.
+	id = threeOffers(cur, Paying, 1000000, 1500000, 1250000, 1750000)
+	handAs(cur, id, alice, 1500000, 1)
+	handAs(cur, id, bob, 1250000, 2)
+	handAs(cur, id, carol, 1750000, 3)
+	closeAs(cur, id, false, 0, 0)
+	uassert.True(t, strings.Contains(RequestJSON(id), `"winner":-1,"amount":0`))
+	page = Render(utoa(id))
+	uassert.False(t, strings.Contains(page, "(won)"))
+	uassert.False(t, strings.Contains(page, "1.25 GNOT"))
+	booksBalance(t)
+}
+
 func TestBestOfferDoesNotMeetTheLimit(cur realm, t *testing.T) {
 	fresh()
 	id := post(cur, Paying, 50, "")
 	offerAs(cur, id, alice, 60, 1)
 	offerAs(cur, id, bob, 70, 2)
 	skip(window)
-	openAs(cur, id, alice, 60, 1)
-	openAs(cur, id, bob, 70, 2)
+	handAs(cur, id, alice, 60, 1)
+	handAs(cur, id, bob, 70, 2)
 
 	// The owner cannot claim the best offer meets the limit when it does not.
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "the limit rule did not accept the proof", func() {
-		Close(cross(cur), id, true, goodProof)
+	uassert.AbortsWithMessage(t, cur, "the privacy rule did not accept the proof", func() {
+		Close(cross(cur), id, true, 0, 60, closeContext(id))
 	})
 
 	a, b, o := CreditOf(alice), CreditOf(bob), CreditOf(owner)
-	closeAs(cur, id, false)
+	closeAs(cur, id, false, 0, 0)
 	booksBalance(t)
 	uassert.Equal(t, "no deal", StatusOf(id))
 	uassert.Equal(t, a+offerDep, CreditOf(alice))
@@ -279,47 +393,98 @@ func TestBestOfferDoesNotMeetTheLimit(cur realm, t *testing.T) {
 
 	// A finished request cannot be closed, expired or funded again.
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "request is not open", func() { Close(cross(cur), id, false, goodProof) })
+	uassert.AbortsWithMessage(t, cur, "request is not open", func() { Close(cross(cur), id, false, 0, 0, closeContext(id)) })
 	uassert.AbortsWithMessage(t, cur, "request is not open", func() { Expire(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, "request is not waiting for payment", func() { Fund(cross(cur), id) })
 }
 
 func TestOwnerCannotDenyAnOfferThatMeetsTheLimit(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
+	id := oneOffer(cur, Paying, 100, 60)
 
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "the limit rule did not accept the proof", func() {
-		Close(cross(cur), id, false, goodProof)
+	uassert.AbortsWithMessage(t, cur, "the privacy rule did not accept the proof", func() {
+		Close(cross(cur), id, false, 0, 0, closeContext(id))
 	})
-	uassert.AbortsWithMessage(t, cur, "the limit rule did not accept the proof", func() {
-		Close(cross(cur), id, true, "bb")
+	uassert.AbortsWithMessage(t, cur, "the privacy rule did not accept the proof", func() {
+		Close(cross(cur), id, true, 0, 60, "bb")
 	})
 	uassert.AbortsWithMessage(t, cur, "proof must be lowercase hex", func() {
-		Close(cross(cur), id, true, "zz")
+		Close(cross(cur), id, true, 0, 60, "zz")
 	})
-	closeAs(cur, id, true)
+	closeAs(cur, id, true, 0, 60)
+	uassert.Equal(t, "matched", StatusOf(id))
+	booksBalance(t)
+}
+
+func TestOwnerCannotPickAnyOfferButTheBest(cur realm, t *testing.T) {
+	fresh()
+	id := threeOffers(cur, Paying, 100, 80, 60, 70)
+	handAs(cur, id, alice, 80, 1)
+	handAs(cur, id, bob, 60, 2)
+	handAs(cur, id, carol, 70, 3)
+
+	as(cur, owner)
+	refused := "the privacy rule did not accept the proof"
+	// A friend's worse offer, with its true amount.
+	uassert.AbortsWithMessage(t, cur, refused, func() { Close(cross(cur), id, true, 0, 80, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, refused, func() { Close(cross(cur), id, true, 2, 70, closeContext(id)) })
+	// A friend's worse offer, passed off with the best amount.
+	uassert.AbortsWithMessage(t, cur, refused, func() { Close(cross(cur), id, true, 0, 60, closeContext(id)) })
+	// The right winner at a different price.
+	uassert.AbortsWithMessage(t, cur, refused, func() { Close(cross(cur), id, true, 1, 59, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, refused, func() { Close(cross(cur), id, true, 1, 61, closeContext(id)) })
+	// A proof made for another request.
+	other := post(cur, Paying, 100, "")
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, refused, func() { Close(cross(cur), id, true, 1, 60, closeContext(other)) })
+
+	closeAs(cur, id, true, 1, 60)
+	uassert.Equal(t, bob, mustRequest(id).offers[mustRequest(id).winner].filler)
+	booksBalance(t)
+}
+
+func TestCloseGuards(cur realm, t *testing.T) {
+	fresh()
+	id := threeOffers(cur, Paying, 100, 80, 60, 70)
+	handAs(cur, id, alice, 80, 1)
+	handAs(cur, id, carol, 70, 3)
+	skip(step) // bob, in slot 1, never hands over
+
+	as(cur, owner)
+	notHanded := "the winner must be an offer that was handed over"
+	uassert.AbortsWithMessage(t, cur, notHanded, func() { Close(cross(cur), id, true, -1, 60, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, notHanded, func() { Close(cross(cur), id, true, 3, 60, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, notHanded, func() { Close(cross(cur), id, true, MaxOffers, 60, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, notHanded, func() { Close(cross(cur), id, true, 1, 60, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, "amount out of range", func() { Close(cross(cur), id, true, 2, 0, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, "amount out of range", func() { Close(cross(cur), id, true, 2, -70, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, "amount out of range", func() {
+		Close(cross(cur), id, true, 2, MaxAmount+1, closeContext(id))
+	})
+	noDeal := "with no deal, winner and amount must be 0"
+	uassert.AbortsWithMessage(t, cur, noDeal, func() { Close(cross(cur), id, false, 2, 0, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, noDeal, func() { Close(cross(cur), id, false, 0, 70, closeContext(id)) })
+	uassert.AbortsWithMessage(t, cur, "proof must be lowercase hex", func() {
+		Close(cross(cur), id, true, 2, 70, strings.Repeat("ab", MaxProof/2+1))
+	})
+	claimCoins(1)
+	uassert.AbortsWithMessage(t, cur, "this call takes no coins", func() { Close(cross(cur), id, true, 2, 70, closeContext(id)) })
+
+	// carol's 70 is the best of the offers that were handed over.
+	closeAs(cur, id, true, 2, 70)
 	uassert.Equal(t, "matched", StatusOf(id))
 	booksBalance(t)
 }
 
 func TestOfferExactlyAtTheLimitMeetsIt(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 100, 1)
-	skip(window)
-	openAs(cur, id, alice, 100, 1)
-	closeAs(cur, id, true)
+	id := oneOffer(cur, Paying, 100, 100)
+	closeAs(cur, id, true, 0, 100)
 	uassert.Equal(t, "matched", StatusOf(id))
 
-	id = post(cur, Receiving, 100, "")
-	offerAs(cur, id, alice, 100, 1)
-	skip(window)
-	openAs(cur, id, alice, 100, 1)
-	closeAs(cur, id, true)
+	id = oneOffer(cur, Receiving, 100, 100)
+	closeAs(cur, id, true, 0, 100)
 	uassert.Equal(t, "matched", StatusOf(id))
 	booksBalance(t)
 }
@@ -327,36 +492,41 @@ func TestOfferExactlyAtTheLimitMeetsIt(cur realm, t *testing.T) {
 func TestTieGoesToTheEarlierOffer(cur realm, t *testing.T) {
 	fresh()
 	id := threeOffers(cur, Paying, 100, 70, 60, 60)
-	openAs(cur, id, carol, 60, 3)
-	openAs(cur, id, bob, 60, 2)
-	openAs(cur, id, alice, 70, 1)
-	closeAs(cur, id, true)
+	handAs(cur, id, carol, 60, 3)
+	handAs(cur, id, bob, 60, 2)
+	handAs(cur, id, alice, 70, 1)
+	// bob and carol both offered 60. bob's offer was sent first, whatever
+	// order the offers were handed over in.
+	as(cur, owner)
+	uassert.AbortsWithMessage(t, cur, "the privacy rule did not accept the proof", func() {
+		Close(cross(cur), id, true, 2, 60, closeContext(id))
+	})
+	closeAs(cur, id, true, 1, 60)
 	r := mustRequest(id)
-	// bob and carol both offered 60. bob's offer was sent first.
 	uassert.Equal(t, bob, r.offers[r.winner].filler)
 
 	id = threeOffers(cur, Receiving, 100, 150, 150, 120)
-	openAs(cur, id, alice, 150, 1)
-	openAs(cur, id, bob, 150, 2)
-	openAs(cur, id, carol, 120, 3)
-	closeAs(cur, id, true)
+	handAs(cur, id, alice, 150, 1)
+	handAs(cur, id, bob, 150, 2)
+	handAs(cur, id, carol, 120, 3)
+	closeAs(cur, id, true, 0, 150)
 	r = mustRequest(id)
 	uassert.Equal(t, alice, r.offers[r.winner].filler)
 	booksBalance(t)
 }
 
-func TestOfferThatIsNeverOpenedLosesItsDeposit(cur realm, t *testing.T) {
+func TestOfferThatIsNeverHandedOverLosesItsDeposit(cur realm, t *testing.T) {
 	fresh()
 	id := threeOffers(cur, Paying, 100, 80, 60, 120)
-	openAs(cur, id, alice, 80, 1)
-	// bob, who had the lowest offer, and carol do not open.
+	handAs(cur, id, alice, 80, 1)
+	// bob, who had the lowest offer, and carol do not hand theirs over.
 	skip(step)
 
 	a, b, c, o := CreditOf(alice), CreditOf(bob), CreditOf(carol), CreditOf(owner)
-	closeAs(cur, id, true)
+	// Only handed-over offers count, so alice wins.
+	closeAs(cur, id, true, 0, 80)
 	booksBalance(t)
 	r := mustRequest(id)
-	// Only opened offers count, so alice wins.
 	uassert.Equal(t, alice, r.offers[r.winner].filler)
 	uassert.Equal(t, a, CreditOf(alice)) // her deposit stays locked until the deal ends
 	uassert.Equal(t, b, CreditOf(bob))
@@ -364,21 +534,24 @@ func TestOfferThatIsNeverOpenedLosesItsDeposit(cur realm, t *testing.T) {
 	uassert.Equal(t, o+2*offerDep, CreditOf(owner))
 }
 
-func TestNoOfferOpened(cur realm, t *testing.T) {
+func TestNoOfferHandedOver(cur realm, t *testing.T) {
 	fresh()
 	id := post(cur, Paying, 100, "")
 	offerAs(cur, id, alice, 80, 1)
 	skip(window)
 
-	// The owner must wait for the opening window while an offer is unopened.
+	// The owner must wait out the hand-over window while an offer is still
+	// to come.
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "the request cannot be closed now", func() { Close(cross(cur), id, true, goodProof) })
+	uassert.AbortsWithMessage(t, cur, "the request cannot be closed now", func() {
+		Close(cross(cur), id, false, 0, 0, "")
+	})
 	skip(step)
 
 	o := CreditOf(owner)
-	// No proof is needed when nothing was opened.
+	// No proof is needed when nothing was handed over.
 	as(cur, owner)
-	Close(cross(cur), id, false, "")
+	Close(cross(cur), id, false, 0, 0, "")
 	booksBalance(t)
 	uassert.Equal(t, "no offers", StatusOf(id))
 	uassert.Equal(t, o+ownerDep+offerDep, CreditOf(owner))
@@ -388,7 +561,7 @@ func TestNoOfferOpened(cur realm, t *testing.T) {
 	skip(window)
 	o = CreditOf(owner)
 	as(cur, owner)
-	Close(cross(cur), id, false, "")
+	Close(cross(cur), id, false, 0, 0, "")
 	uassert.Equal(t, "no offers", StatusOf(id))
 	uassert.Equal(t, o+ownerDep, CreditOf(owner))
 	booksBalance(t)
@@ -397,9 +570,9 @@ func TestNoOfferOpened(cur realm, t *testing.T) {
 func TestOwnerWhoDoesNotCloseLosesTheDeposit(cur realm, t *testing.T) {
 	fresh()
 	id := threeOffers(cur, Paying, 100, 80, 60, 120)
-	openAs(cur, id, alice, 80, 1)
-	openAs(cur, id, bob, 60, 2)
-	// carol does not open.
+	handAs(cur, id, alice, 80, 1)
+	handAs(cur, id, bob, 60, 2)
+	// carol does not hand hers over.
 
 	as(cur, dave)
 	uassert.AbortsWithMessage(t, cur, "the owner still has time to close", func() { Expire(cross(cur), id) })
@@ -408,7 +581,9 @@ func TestOwnerWhoDoesNotCloseLosesTheDeposit(cur realm, t *testing.T) {
 
 	// Too late for the owner.
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "the request cannot be closed now", func() { Close(cross(cur), id, true, goodProof) })
+	uassert.AbortsWithMessage(t, cur, "the request cannot be closed now", func() {
+		Close(cross(cur), id, true, 1, 60, closeContext(id))
+	})
 
 	a, b, c, o := CreditOf(alice), CreditOf(bob), CreditOf(carol), CreditOf(owner)
 	as(cur, dave) // anyone can do this
@@ -416,50 +591,43 @@ func TestOwnerWhoDoesNotCloseLosesTheDeposit(cur realm, t *testing.T) {
 	booksBalance(t)
 	uassert.Equal(t, "expired", StatusOf(id))
 
-	// The pool is the owner's deposit plus carol's unopened deposit:
-	// 2,000,000 + 500,000 = 2,500,000, shared by the two who opened.
+	// The pool is the owner's deposit plus carol's deposit:
+	// 2,000,000 + 500,000 = 2,500,000, shared by the two who handed over.
 	uassert.Equal(t, a+offerDep+1250000, CreditOf(alice))
 	uassert.Equal(t, b+offerDep+1250000, CreditOf(bob))
 	uassert.Equal(t, c, CreditOf(carol))
 	uassert.Equal(t, o, CreditOf(owner))
 }
 
-func TestExpireGivesTheRemainderToTheEarliestOpener(cur realm, t *testing.T) {
+func TestExpireGivesTheRemainderToTheEarliestFiller(cur realm, t *testing.T) {
 	fresh()
-	setup()
-	as(cur, owner)
-	pay(ownerDep + 1) // 2,000,001 does not split evenly in three
-	id := Post(cross(cur), "other", "Odd deposit", "", Paying, sealedLimit(100), plainRule, "", window, step, ownerDep+1, offerDep)
-	offerAs(cur, id, alice, 80, 1)
-	offerAs(cur, id, bob, 60, 2)
-	offerAs(cur, id, carol, 70, 3)
-	skip(window)
-	openAs(cur, id, alice, 80, 1)
-	openAs(cur, id, bob, 60, 2)
-	openAs(cur, id, carol, 70, 3)
-	skip(2 * step)
+	run := func(deposit int64, title string) uint64 {
+		as(cur, owner)
+		pay(deposit)
+		id := Post(cross(cur), "other", title, "", Paying, sealedLimit(100), plainKey, plainRule, "", window, step, deposit, offerDep)
+		offerAs(cur, id, alice, 80, 1)
+		offerAs(cur, id, bob, 60, 2)
+		offerAs(cur, id, carol, 70, 3)
+		skip(window)
+		handAs(cur, id, alice, 80, 1)
+		handAs(cur, id, bob, 60, 2)
+		handAs(cur, id, carol, 70, 3)
+		skip(2 * step)
+		return id
+	}
 
+	// 2,000,001 = 3 * 666,667, so nothing is left over.
+	id := run(ownerDep+1, "Odd deposit")
 	a, b, c := CreditOf(alice), CreditOf(bob), CreditOf(carol)
 	as(cur, dave)
 	Expire(cross(cur), id)
 	booksBalance(t)
-	// 2,000,001 / 3 = 666,667 each, with 0 left... check the arithmetic:
-	// 3 * 666,667 = 2,000,001, so nothing is left over here.
 	uassert.Equal(t, a+offerDep+666667, CreditOf(alice))
 	uassert.Equal(t, b+offerDep+666667, CreditOf(bob))
 	uassert.Equal(t, c+offerDep+666667, CreditOf(carol))
 
-	as(cur, owner)
-	pay(ownerDep + 2) // 2,000,002 = 3 * 666,667 + 1
-	id = Post(cross(cur), "other", "Odd deposit two", "", Paying, sealedLimit(100), plainRule, "", window, step, ownerDep+2, offerDep)
-	offerAs(cur, id, alice, 80, 1)
-	offerAs(cur, id, bob, 60, 2)
-	offerAs(cur, id, carol, 70, 3)
-	skip(window)
-	openAs(cur, id, alice, 80, 1)
-	openAs(cur, id, bob, 60, 2)
-	openAs(cur, id, carol, 70, 3)
-	skip(2 * step)
+	// 2,000,002 = 3 * 666,667 + 1. The one left over goes to alice.
+	id = run(ownerDep+2, "Odd deposit two")
 	a, b, c = CreditOf(alice), CreditOf(bob), CreditOf(carol)
 	as(cur, dave)
 	Expire(cross(cur), id)
@@ -472,11 +640,8 @@ func TestExpireGivesTheRemainderToTheEarliestOpener(cur realm, t *testing.T) {
 func TestPayerWhoDoesNotFundLosesTheDeposit(cur realm, t *testing.T) {
 	fresh()
 	// Paying request: the owner is the payer.
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
-	closeAs(cur, id, true)
+	id := oneOffer(cur, Paying, 100, 60)
+	closeAs(cur, id, true, 0, 60)
 
 	as(cur, dave)
 	uassert.AbortsWithMessage(t, cur, "the payer still has time to fund", func() { Default(cross(cur), id) })
@@ -495,11 +660,8 @@ func TestPayerWhoDoesNotFundLosesTheDeposit(cur realm, t *testing.T) {
 	uassert.Equal(t, 0, Completed(dave))
 
 	// Receiving request: the winning filler is the payer.
-	id = post(cur, Receiving, 100, "")
-	offerAs(cur, id, alice, 150, 1)
-	skip(window)
-	openAs(cur, id, alice, 150, 1)
-	closeAs(cur, id, true)
+	id = oneOffer(cur, Receiving, 100, 150)
+	closeAs(cur, id, true, 0, 150)
 	skip(step)
 	a, o = CreditOf(alice), CreditOf(owner)
 	as(cur, dave)
@@ -511,11 +673,8 @@ func TestPayerWhoDoesNotFundLosesTheDeposit(cur realm, t *testing.T) {
 
 func TestPayeeCanClaimWhenThePayerGoesSilent(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
-	closeAs(cur, id, true)
+	id := oneOffer(cur, Paying, 100, 60)
+	closeAs(cur, id, true, 0, 60)
 	as(cur, owner)
 	pay(60)
 	Fund(cross(cur), id)
@@ -545,11 +704,8 @@ func TestPayeeCanClaimWhenThePayerGoesSilent(cur realm, t *testing.T) {
 
 func TestPayeeCanRefund(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
-	closeAs(cur, id, true)
+	id := oneOffer(cur, Paying, 100, 60)
+	closeAs(cur, id, true, 0, 60)
 	as(cur, owner)
 	pay(60)
 	Fund(cross(cur), id)
@@ -572,48 +728,46 @@ func TestPayeeCanRefund(cur realm, t *testing.T) {
 	uassert.Equal(t, doneO, Completed(owner))
 }
 
-func TestOwnerMayCloseEarlyOnceEveryOfferIsOpened(cur realm, t *testing.T) {
+func TestOwnerMayCloseEarlyOnceEveryOfferIsHandedOver(cur realm, t *testing.T) {
 	fresh()
 	id := post(cur, Paying, 100, "")
 	offerAs(cur, id, alice, 60, 1)
 	offerAs(cur, id, bob, 70, 2)
 
+	tooEarly := "the request cannot be closed now"
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "the request cannot be closed now", func() { Close(cross(cur), id, true, goodProof) })
+	uassert.AbortsWithMessage(t, cur, tooEarly, func() { Close(cross(cur), id, true, 0, 60, closeContext(id)) })
 	skip(window)
-	openAs(cur, id, alice, 60, 1)
+	handAs(cur, id, alice, 60, 1)
 	as(cur, owner)
-	uassert.AbortsWithMessage(t, cur, "the request cannot be closed now", func() { Close(cross(cur), id, true, goodProof) })
-	openAs(cur, id, bob, 70, 2)
-	// Still inside the opening window, but nothing is left to open.
-	closeAs(cur, id, true)
+	uassert.AbortsWithMessage(t, cur, tooEarly, func() { Close(cross(cur), id, true, 0, 60, closeContext(id)) })
+	handAs(cur, id, bob, 70, 2)
+	// Still inside the hand-over window, but nothing is left to hand over.
+	closeAs(cur, id, true, 0, 60)
 	uassert.Equal(t, "matched", StatusOf(id))
 	booksBalance(t)
 }
 
 func TestOnlyTheOwnerCanClose(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
+	id := oneOffer(cur, Paying, 100, 60)
 	as(cur, alice)
-	uassert.AbortsWithMessage(t, cur, "only the owner can close", func() { Close(cross(cur), id, true, goodProof) })
+	uassert.AbortsWithMessage(t, cur, "only the owner can close", func() { Close(cross(cur), id, true, 0, 60, closeContext(id)) })
 	testing.SetRealm(testing.NewCodeRealm("gno.land/r/someone/else"))
-	uassert.AbortsWithMessage(t, cur, "only the owner can close", func() { Close(cross(cur), id, true, goodProof) })
-	closeAs(cur, id, true)
+	uassert.AbortsWithMessage(t, cur, "only the owner can close", func() { Close(cross(cur), id, true, 0, 60, closeContext(id)) })
+	closeAs(cur, id, true, 0, 60)
 	booksBalance(t)
 }
 
 func TestOfferGuards(cur realm, t *testing.T) {
 	fresh()
 	id := post(cur, Paying, 100, "")
-	good := OfferSeal(id, alice, 60, salt(1))
+	good := seal(60, 1)
 
 	as(cur, owner)
 	claimCoins(offerDep)
 	uassert.AbortsWithMessage(t, cur, "the owner cannot offer on their own request", func() {
-		Offer(cross(cur), id, OfferSeal(id, owner, 60, salt(1)))
+		Offer(cross(cur), id, good)
 	})
 
 	as(cur, alice)
@@ -629,10 +783,13 @@ func TestOfferGuards(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "send exactly 500000ugnot", func() { Offer(cross(cur), id, good) })
 
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "seal must be 32 bytes of lowercase hex", func() { Offer(cross(cur), id, "abcd") })
-	uassert.AbortsWithMessage(t, cur, "seal must be 32 bytes of lowercase hex", func() {
-		Offer(cross(cur), id, strings.ToUpper(good))
-	})
+	badSeal := "seal must be lowercase hex, at most 64 bytes"
+	uassert.AbortsWithMessage(t, cur, badSeal, func() { Offer(cross(cur), id, "") })
+	uassert.AbortsWithMessage(t, cur, badSeal, func() { Offer(cross(cur), id, "abc") })
+	uassert.AbortsWithMessage(t, cur, badSeal, func() { Offer(cross(cur), id, "xy") })
+	uassert.AbortsWithMessage(t, cur, badSeal, func() { Offer(cross(cur), id, "ab,cd") })
+	uassert.AbortsWithMessage(t, cur, badSeal, func() { Offer(cross(cur), id, strings.ToUpper(good)) })
+	uassert.AbortsWithMessage(t, cur, badSeal, func() { Offer(cross(cur), id, strings.Repeat("ab", 65)) })
 	uassert.AbortsWithMessage(t, cur, "no such request", func() { Offer(cross(cur), 999999, good) })
 
 	// A call that passes through another realm cannot carry a deposit: the
@@ -644,14 +801,12 @@ func TestOfferGuards(cur realm, t *testing.T) {
 	offerAs(cur, id, alice, 60, 1)
 	as(cur, alice)
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "one offer per person", func() { Offer(cross(cur), id, good) })
+	uassert.AbortsWithMessage(t, cur, "one offer per person", func() { Offer(cross(cur), id, seal(55, 9)) })
 
 	skip(window)
 	as(cur, bob)
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "offers are closed", func() {
-		Offer(cross(cur), id, OfferSeal(id, bob, 60, salt(2)))
-	})
+	uassert.AbortsWithMessage(t, cur, "offers are closed", func() { Offer(cross(cur), id, seal(60, 2)) })
 	booksBalance(t)
 }
 
@@ -660,82 +815,97 @@ func TestRequestTakesAtMostMaxOffers(cur realm, t *testing.T) {
 	id := post(cur, Paying, 100, "")
 	for i := 0; i < MaxOffers; i++ {
 		who := testutils.TestAddress("filler" + itoa(int64(i)))
-		offerAs(cur, id, who, int64(50+i), i)
+		offerAs(cur, id, who, int64(90-i), i)
 	}
 	as(cur, dave)
 	claimCoins(offerDep)
 	uassert.AbortsWithMessage(t, cur, "this request has the most offers it can take", func() {
-		Offer(cross(cur), id, OfferSeal(id, dave, 10, salt(1)))
+		Offer(cross(cur), id, seal(10, 1))
 	})
-	// Closing a full request still works.
+	// Closing a full request still works. The best offer is the last one.
 	skip(window)
 	for i := 0; i < MaxOffers; i++ {
 		who := testutils.TestAddress("filler" + itoa(int64(i)))
-		openAs(cur, id, who, int64(50+i), i)
+		handAs(cur, id, who, int64(90-i), i)
 	}
-	closeAs(cur, id, true)
+	lowest := int64(90 - (MaxOffers - 1))
+	closeAs(cur, id, true, MaxOffers-1, lowest)
 	r := mustRequest(id)
-	uassert.Equal(t, int64(50), r.amount)
+	uassert.Equal(t, lowest, r.amount)
+	uassert.Equal(t, MaxOffers-1, r.winner)
 	booksBalance(t)
 }
 
-func TestOpenGuards(cur realm, t *testing.T) {
+func TestHandOverGuards(cur realm, t *testing.T) {
 	fresh()
 	id := post(cur, Paying, 100, "")
 	offerAs(cur, id, alice, 60, 1)
-	// bob copies alice's seal. It is bound to her address, so he can never open it.
+	// bob copies alice's seal.
 	as(cur, bob)
 	pay(offerDep)
-	Offer(cross(cur), id, OfferSeal(id, alice, 60, salt(1)))
+	Offer(cross(cur), id, seal(60, 1))
 
+	locked := lockedPrefix + seal(60, 1)
+	aliceProof := HandOverContext(id, alice)
+	tooEarlyOrLate := "offers cannot be handed over now"
+	refused := "the privacy rule did not accept the proof"
+
+	// Nothing can be handed over while offers are still being taken, so the
+	// owner cannot read one offer and tell a friend what to beat.
 	as(cur, alice)
-	uassert.AbortsWithMessage(t, cur, "offers cannot be opened now", func() { Open(cross(cur), id, 60, salt(1)) })
+	uassert.AbortsWithMessage(t, cur, tooEarlyOrLate, func() { HandOver(cross(cur), id, locked, aliceProof) })
 	skip(window)
 
 	as(cur, alice)
-	uassert.AbortsWithMessage(t, cur, "this does not match your sealed offer", func() { Open(cross(cur), id, 61, salt(1)) })
-	uassert.AbortsWithMessage(t, cur, "this does not match your sealed offer", func() { Open(cross(cur), id, 60, salt(2)) })
-	uassert.AbortsWithMessage(t, cur, "amount out of range", func() { Open(cross(cur), id, 0, salt(1)) })
-	uassert.AbortsWithMessage(t, cur, "amount out of range", func() { Open(cross(cur), id, -5, salt(1)) })
-	uassert.AbortsWithMessage(t, cur, "salt must be 32 bytes of lowercase hex", func() { Open(cross(cur), id, 60, "ab") })
+	// A locked copy that does not hold what is behind the seal.
+	uassert.AbortsWithMessage(t, cur, refused, func() { HandOver(cross(cur), id, lockedPrefix+seal(61, 1), aliceProof) })
+	uassert.AbortsWithMessage(t, cur, refused, func() { HandOver(cross(cur), id, locked, "bb") })
+	uassert.AbortsWithMessage(t, cur, refused, func() { HandOver(cross(cur), id, locked, "") })
+	badLocked := "locked copy must be lowercase hex, at most 256 bytes"
+	uassert.AbortsWithMessage(t, cur, badLocked, func() { HandOver(cross(cur), id, "", aliceProof) })
+	uassert.AbortsWithMessage(t, cur, badLocked, func() { HandOver(cross(cur), id, "xyz", aliceProof) })
+	uassert.AbortsWithMessage(t, cur, badLocked, func() { HandOver(cross(cur), id, strings.Repeat("ab", 257), aliceProof) })
+	uassert.AbortsWithMessage(t, cur, "proof must be lowercase hex", func() { HandOver(cross(cur), id, locked, "zz") })
+	uassert.AbortsWithMessage(t, cur, "proof must be lowercase hex", func() {
+		HandOver(cross(cur), id, locked, strings.Repeat("ab", MaxProof/2+1))
+	})
 	claimCoins(1)
-	uassert.AbortsWithMessage(t, cur, "this call takes no coins", func() { Open(cross(cur), id, 60, salt(1)) })
+	uassert.AbortsWithMessage(t, cur, "this call takes no coins", func() { HandOver(cross(cur), id, locked, aliceProof) })
 
+	// bob cannot hand over alice's locked copy with alice's proof: the proof
+	// is bound to her address.
 	as(cur, bob)
-	uassert.AbortsWithMessage(t, cur, "this does not match your sealed offer", func() { Open(cross(cur), id, 60, salt(1)) })
+	uassert.AbortsWithMessage(t, cur, refused, func() { HandOver(cross(cur), id, locked, aliceProof) })
 	as(cur, carol)
-	uassert.AbortsWithMessage(t, cur, "you have no offer on this request", func() { Open(cross(cur), id, 60, salt(1)) })
+	uassert.AbortsWithMessage(t, cur, "you have no offer on this request", func() { HandOver(cross(cur), id, locked, aliceProof) })
 
-	openAs(cur, id, alice, 60, 1)
+	handAs(cur, id, alice, 60, 1)
+	uassert.Equal(t, 1, mustRequest(id).nHanded)
 	as(cur, alice)
-	uassert.AbortsWithMessage(t, cur, "offer already opened", func() { Open(cross(cur), id, 60, salt(1)) })
+	uassert.AbortsWithMessage(t, cur, "offer already handed over", func() { HandOver(cross(cur), id, locked, aliceProof) })
 
-	// An offer for another request cannot be opened here.
+	// A proof made for one request cannot be used on another.
 	id2 := post(cur, Paying, 100, "")
-	as(cur, carol)
-	pay(offerDep)
-	Offer(cross(cur), id2, OfferSeal(id, carol, 60, salt(3))) // sealed for the first request
+	offerAs(cur, id2, alice, 60, 1)
 	skip(window)
-	as(cur, carol)
-	uassert.AbortsWithMessage(t, cur, "this does not match your sealed offer", func() { Open(cross(cur), id2, 60, salt(3)) })
+	as(cur, alice)
+	uassert.AbortsWithMessage(t, cur, refused, func() { HandOver(cross(cur), id2, locked, aliceProof) })
+	handAs(cur, id2, alice, 60, 1)
 
-	skip(step)
+	// The hand-over window of the first request is over by now.
 	as(cur, bob)
-	uassert.AbortsWithMessage(t, cur, "offers cannot be opened now", func() { Open(cross(cur), id, 60, salt(1)) })
+	uassert.AbortsWithMessage(t, cur, tooEarlyOrLate, func() { HandOver(cross(cur), id, locked, HandOverContext(id, bob)) })
 	booksBalance(t)
 }
 
 func TestFundGuards(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 100, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
+	id := oneOffer(cur, Paying, 100, 60)
 
 	as(cur, owner)
 	claimCoins(60)
 	uassert.AbortsWithMessage(t, cur, "request is not waiting for payment", func() { Fund(cross(cur), id) })
-	closeAs(cur, id, true)
+	closeAs(cur, id, true, 0, 60)
 
 	as(cur, alice)
 	claimCoins(60)
@@ -764,95 +934,71 @@ func TestPostGuards(cur realm, t *testing.T) {
 	setup()
 	as(cur, owner)
 	claimCoins(ownerDep)
-	try := func(msg string, f func()) {
-		t.Helper()
-		uassert.AbortsWithMessage(t, cur, msg, f)
-	}
 	s := sealedLimit(100)
+	k := plainKey
 
-	try("unknown kind", func() {
-		Post(cross(cur), "house", "t", "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("title must be 1 to 80 bytes of plain text", func() {
-		Post(cross(cur), "job", "", "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("title must be 1 to 80 bytes of plain text", func() {
-		Post(cross(cur), "job", strings.Repeat("x", 81), "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("title must be 1 to 80 bytes of plain text", func() {
-		Post(cross(cur), "job", "two\nlines", "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("title must be 1 to 80 bytes of plain text", func() {
-		Post(cross(cur), "job", "bad \xff bytes", "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("details must be at most 500 bytes of plain text", func() {
-		Post(cross(cur), "job", "t", strings.Repeat("x", 501), Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("details must be at most 500 bytes of plain text", func() {
-		Post(cross(cur), "job", "t", "a\x00b", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("direction must be 0 (paying) or 1 (receiving)", func() {
-		Post(cross(cur), "job", "t", "", 2, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("sealed limit must be lowercase hex, at most 64 bytes", func() {
-		Post(cross(cur), "job", "t", "", Paying, "", plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("sealed limit must be lowercase hex, at most 64 bytes", func() {
-		Post(cross(cur), "job", "t", "", Paying, "xyz", plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("sealed limit must be lowercase hex, at most 64 bytes", func() {
-		Post(cross(cur), "job", "t", "", Paying, strings.Repeat("ab", 65), plainRule, "", window, step, ownerDep, offerDep)
-	})
-	try("unknown limit rule", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, "gno.land/r/nobody/rule", "", window, step, ownerDep, offerDep)
-	})
-	try("unknown offer rule: gno.land/r/nobody/rule", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "gno.land/r/nobody/rule", window, step, ownerDep, offerDep)
-	})
-	try("offer rule listed twice", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, aliceOnly+","+aliceOnly, window, step, ownerDep, offerDep)
-	})
-	try("empty offer rule", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, aliceOnly+",", window, step, ownerDep, offerDep)
-	})
-	try("too many offer rules", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "a,b,c,d,e", window, step, ownerDep, offerDep)
-	})
-	try("offer window out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", MinWindow-1, step, ownerDep, offerDep)
-	})
-	try("offer window out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", MaxOfferWindow+1, step, ownerDep, offerDep)
-	})
-	try("step window out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, MinWindow-1, ownerDep, offerDep)
-	})
-	try("step window out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, MaxStepWindow+1, ownerDep, offerDep)
-	})
-	try("owner deposit out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, step, MinOwnerDeposit-1, offerDep)
-	})
-	try("owner deposit out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, step, MaxDeposit+1, offerDep)
-	})
-	try("offer deposit out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, step, ownerDep, MinOfferDeposit-1)
-	})
-	try("offer deposit out of range", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, step, ownerDep, MaxDeposit+1)
-	})
+	// try posts with one thing changed from a good request and expects msg.
+	type args struct {
+		kind, title, details string
+		direction            int
+		sealed, key, rule    string
+		offerRules           string
+		window, step         int64
+		ownerDep, offerDep   int64
+	}
+	good := args{"job", "t", "", Paying, s, k, plainRule, "", window, step, ownerDep, offerDep}
+	try := func(msg string, change func(a *args)) {
+		t.Helper()
+		a := good
+		change(&a)
+		uassert.AbortsWithMessage(t, cur, msg, func() {
+			Post(cross(cur), a.kind, a.title, a.details, a.direction, a.sealed, a.key, a.rule, a.offerRules,
+				a.window, a.step, a.ownerDep, a.offerDep)
+		})
+	}
+
+	try("unknown kind", func(a *args) { a.kind = "house" })
+	badTitle := "title must be 1 to 80 bytes of plain text"
+	try(badTitle, func(a *args) { a.title = "" })
+	try(badTitle, func(a *args) { a.title = strings.Repeat("x", 81) })
+	try(badTitle, func(a *args) { a.title = "two\nlines" })
+	try(badTitle, func(a *args) { a.title = "bad \xff bytes" })
+	badDetails := "details must be at most 500 bytes of plain text"
+	try(badDetails, func(a *args) { a.details = strings.Repeat("x", 501) })
+	try(badDetails, func(a *args) { a.details = "a\x00b" })
+	try("direction must be 0 (paying) or 1 (receiving)", func(a *args) { a.direction = 2 })
+	badSealed := "sealed limit must be lowercase hex, at most 64 bytes"
+	try(badSealed, func(a *args) { a.sealed = "" })
+	try(badSealed, func(a *args) { a.sealed = "xyz" })
+	try(badSealed, func(a *args) { a.sealed = strings.Repeat("ab", 65) })
+	badKey := "owner key must be lowercase hex, at most 64 bytes"
+	try(badKey, func(a *args) { a.key = "" })
+	try(badKey, func(a *args) { a.key = "0B0B" })
+	try(badKey, func(a *args) { a.key = strings.Repeat("ab", 65) })
+	try("unknown privacy rule", func(a *args) { a.rule = "gno.land/r/nobody/rule" })
+	// The privacy rule itself is asked, and can refuse.
+	refused := "the privacy rule refused this sealed limit or owner key"
+	try(refused, func(a *args) { a.key = "ffff" })
+	try(refused, func(a *args) { a.sealed = "abcd" })
+	try("unknown offer rule: gno.land/r/nobody/rule", func(a *args) { a.offerRules = "gno.land/r/nobody/rule" })
+	try("offer rule listed twice", func(a *args) { a.offerRules = aliceOnly + "," + aliceOnly })
+	try("empty offer rule", func(a *args) { a.offerRules = aliceOnly + "," })
+	try("too many offer rules", func(a *args) { a.offerRules = "a,b,c,d,e" })
+	try("offer window out of range", func(a *args) { a.window = MinWindow - 1 })
+	try("offer window out of range", func(a *args) { a.window = MaxOfferWindow + 1 })
+	try("step window out of range", func(a *args) { a.step = MinWindow - 1 })
+	try("step window out of range", func(a *args) { a.step = MaxStepWindow + 1 })
+	try("owner deposit out of range", func(a *args) { a.ownerDep = MinOwnerDeposit - 1 })
+	try("owner deposit out of range", func(a *args) { a.ownerDep = MaxDeposit + 1 })
+	try("offer deposit out of range", func(a *args) { a.offerDep = MinOfferDeposit - 1 })
+	try("offer deposit out of range", func(a *args) { a.offerDep = MaxDeposit + 1 })
 
 	// The coins sent must be exactly the deposit named.
 	claimCoins(ownerDep - 1)
-	try("send exactly 2000000ugnot", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
+	try("send exactly 2000000ugnot", func(a *args) {})
 	testing.SetRealm(testing.NewCodeRealm("gno.land/r/someone/wrapper"))
 	claimCoins(ownerDep)
-	try("coins must be sent in a direct call from a user", func() {
-		Post(cross(cur), "job", "t", "", Paying, s, plainRule, "", window, step, ownerDep, offerDep)
-	})
+	try("coins must be sent in a direct call from a user", func(a *args) {})
 
 	before := Count()
 	id := post(cur, Paying, 100, "")
@@ -866,9 +1012,7 @@ func TestOfferRulesDecideWhoMayOffer(cur realm, t *testing.T) {
 	id := post(cur, Paying, 100, aliceOnly)
 	as(cur, bob)
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "an offer rule refused this offer", func() {
-		Offer(cross(cur), id, OfferSeal(id, bob, 60, salt(2)))
-	})
+	uassert.AbortsWithMessage(t, cur, "an offer rule refused this offer", func() { Offer(cross(cur), id, seal(60, 2)) })
 	offerAs(cur, id, alice, 60, 1)
 	uassert.Equal(t, 1, len(mustRequest(id).offers))
 
@@ -876,17 +1020,13 @@ func TestOfferRulesDecideWhoMayOffer(cur realm, t *testing.T) {
 	id = post(cur, Paying, 100, noBob+","+aliceOnly)
 	as(cur, carol)
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "an offer rule refused this offer", func() {
-		Offer(cross(cur), id, OfferSeal(id, carol, 60, salt(3)))
-	})
+	uassert.AbortsWithMessage(t, cur, "an offer rule refused this offer", func() { Offer(cross(cur), id, seal(60, 3)) })
 	offerAs(cur, id, alice, 60, 1)
 
 	id = post(cur, Paying, 100, noBob)
 	as(cur, bob)
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "an offer rule refused this offer", func() {
-		Offer(cross(cur), id, OfferSeal(id, bob, 60, salt(2)))
-	})
+	uassert.AbortsWithMessage(t, cur, "an offer rule refused this offer", func() { Offer(cross(cur), id, seal(60, 2)) })
 	offerAs(cur, id, carol, 60, 3)
 	uassert.False(t, busy)
 	booksBalance(t)
@@ -896,16 +1036,21 @@ func TestRuleRegistration(cur realm, t *testing.T) {
 	fresh()
 	setup()
 	yes := OfferRule(func(q OfferQuery) bool { return true })
-	lim := LimitRule(func(q LimitQuery) bool { return true })
+	p := PostCheck(func(q PostQuery) bool { return true })
+	h := HandOverCheck(func(q HandOverQuery) bool { return true })
+	c := CloseCheck(func(q CloseQuery) bool { return true })
 
 	// A user cannot register a rule; only a realm can.
 	as(cur, alice)
 	uassert.AbortsWithMessage(t, cur, "only a realm can register a rule", func() { RegisterOfferRule(cross(cur), yes) })
-	uassert.AbortsWithMessage(t, cur, "only a realm can register a rule", func() { RegisterLimitRule(cross(cur), lim) })
+	uassert.AbortsWithMessage(t, cur, "only a realm can register a rule", func() { RegisterPrivacyRule(cross(cur), p, h, c) })
 
 	testing.SetRealm(testing.NewCodeRealm("gno.land/r/rules/one"))
 	uassert.AbortsWithMessage(t, cur, "rule is nil", func() { RegisterOfferRule(cross(cur), nil) })
-	uassert.AbortsWithMessage(t, cur, "rule is nil", func() { RegisterLimitRule(cross(cur), nil) })
+	// A privacy rule needs all three of its checks.
+	uassert.AbortsWithMessage(t, cur, "rule is nil", func() { RegisterPrivacyRule(cross(cur), nil, h, c) })
+	uassert.AbortsWithMessage(t, cur, "rule is nil", func() { RegisterPrivacyRule(cross(cur), p, nil, c) })
+	uassert.AbortsWithMessage(t, cur, "rule is nil", func() { RegisterPrivacyRule(cross(cur), p, h, nil) })
 
 	uassert.False(t, HasOfferRule("gno.land/r/rules/one"))
 	RegisterOfferRule(cross(cur), yes)
@@ -913,10 +1058,12 @@ func TestRuleRegistration(cur realm, t *testing.T) {
 	// A rule is registered once and cannot be swapped for another.
 	uassert.AbortsWithMessage(t, cur, "this realm already registered an offer rule", func() { RegisterOfferRule(cross(cur), yes) })
 
-	uassert.False(t, HasLimitRule("gno.land/r/rules/one"))
-	RegisterLimitRule(cross(cur), lim)
-	uassert.True(t, HasLimitRule("gno.land/r/rules/one"))
-	uassert.AbortsWithMessage(t, cur, "this realm already registered a limit rule", func() { RegisterLimitRule(cross(cur), lim) })
+	uassert.False(t, HasPrivacyRule("gno.land/r/rules/one"))
+	RegisterPrivacyRule(cross(cur), p, h, c)
+	uassert.True(t, HasPrivacyRule("gno.land/r/rules/one"))
+	uassert.AbortsWithMessage(t, cur, "this realm already registered a privacy rule", func() {
+		RegisterPrivacyRule(cross(cur), p, h, c)
+	})
 }
 
 // The language already stops a rule from calling back into this realm's
@@ -930,9 +1077,9 @@ func TestEntryPointsRefuseToRunDuringARuleCheck(cur realm, t *testing.T) {
 	msg := "parley is in the middle of a rule check"
 	as(cur, alice)
 	uassert.AbortsWithMessage(t, cur, msg, func() { Withdraw(cross(cur)) })
-	uassert.AbortsWithMessage(t, cur, msg, func() { Offer(cross(cur), id, OfferSeal(id, alice, 1, salt(1))) })
-	uassert.AbortsWithMessage(t, cur, msg, func() { Open(cross(cur), id, 1, salt(1)) })
-	uassert.AbortsWithMessage(t, cur, msg, func() { Close(cross(cur), id, true, goodProof) })
+	uassert.AbortsWithMessage(t, cur, msg, func() { Offer(cross(cur), id, seal(1, 1)) })
+	uassert.AbortsWithMessage(t, cur, msg, func() { HandOver(cross(cur), id, "aa", "aa") })
+	uassert.AbortsWithMessage(t, cur, msg, func() { Close(cross(cur), id, true, 0, 1, "aa") })
 	uassert.AbortsWithMessage(t, cur, msg, func() { Expire(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, msg, func() { Cancel(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, msg, func() { Fund(cross(cur), id) })
@@ -941,13 +1088,16 @@ func TestEntryPointsRefuseToRunDuringARuleCheck(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, msg, func() { Claim(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, msg, func() { Refund(cross(cur), id) })
 	uassert.AbortsWithMessage(t, cur, msg, func() {
-		Post(cross(cur), "job", "t", "", Paying, sealedLimit(1), plainRule, "", window, step, ownerDep, offerDep)
+		Post(cross(cur), "job", "t", "", Paying, sealedLimit(1), plainKey, plainRule, "", window, step, ownerDep, offerDep)
 	})
 	uassert.AbortsWithMessage(t, cur, msg, func() {
 		RegisterOfferRule(cross(cur), OfferRule(func(q OfferQuery) bool { return true }))
 	})
 	uassert.AbortsWithMessage(t, cur, msg, func() {
-		RegisterLimitRule(cross(cur), LimitRule(func(q LimitQuery) bool { return true }))
+		RegisterPrivacyRule(cross(cur),
+			PostCheck(func(q PostQuery) bool { return true }),
+			HandOverCheck(func(q HandOverQuery) bool { return true }),
+			CloseCheck(func(q CloseQuery) bool { return true }))
 	})
 }
 
@@ -960,7 +1110,7 @@ func TestWithdraw(cur realm, t *testing.T) {
 	id := post(cur, Paying, 100, "")
 	skip(window)
 	as(cur, owner)
-	Close(cross(cur), id, false, "") // no offers: the deposit is credited back
+	Close(cross(cur), id, false, 0, 0, "") // no offers: the deposit is credited back
 
 	want := CreditOf(owner)
 	uassert.True(t, want >= ownerDep)
@@ -1000,7 +1150,7 @@ func TestCancel(cur realm, t *testing.T) {
 	uassert.AbortsWithMessage(t, cur, "request is not open", func() { Cancel(cross(cur), id) })
 	as(cur, alice)
 	claimCoins(offerDep)
-	uassert.AbortsWithMessage(t, cur, "offers are closed", func() { Offer(cross(cur), id, OfferSeal(id, alice, 1, salt(1))) })
+	uassert.AbortsWithMessage(t, cur, "offers are closed", func() { Offer(cross(cur), id, seal(1, 1)) })
 
 	id = post(cur, Paying, 100, "")
 	offerAs(cur, id, alice, 60, 1)
@@ -1014,61 +1164,105 @@ func TestCancel(cur realm, t *testing.T) {
 	booksBalance(t)
 }
 
-func TestOfferSealIsTheDocumentedHash(t *testing.T) {
-	// SHA-256 of "parley:offer:v1:7:g1wdjkuer9wgc47h6lta047h6lta047h6l56jtjc:60:abab…ab",
-	// worked out outside Gno.
-	a := address("g1wdjkuer9wgc47h6lta047h6lta047h6l56jtjc")
-	got := OfferSeal(7, a, 60, strings.Repeat("ab", 32))
-	uassert.Equal(t, "47adbcf3c21cbc9d9057cd1265d948f622b1c3388df212f50e32a9aa5fd559e5", got)
+func TestContexts(t *testing.T) {
+	h := handOverContext(3, alice)
+	c := closeContext(3)
+	for _, v := range []string{h, c} {
+		uassert.Equal(t, 64, len(v))
+		// The first byte is zero, so the value always fits as a proof input.
+		uassert.Equal(t, "00", v[:2])
+		uassert.True(t, isHex(v))
+	}
+	uassert.Equal(t, h, handOverContext(3, alice))
+	uassert.NotEqual(t, h, handOverContext(3, bob))
+	uassert.NotEqual(t, h, handOverContext(4, alice))
+	uassert.Equal(t, c, closeContext(3))
+	uassert.NotEqual(t, c, closeContext(4))
+	// A hand-over proof can never stand in for a closing proof.
+	uassert.NotEqual(t, h, c)
 
-	// Any change to what is sealed changes the seal.
-	base := OfferSeal(7, alice, 60, salt(1))
-	uassert.NotEqual(t, base, OfferSeal(8, alice, 60, salt(1)))
-	uassert.NotEqual(t, base, OfferSeal(7, bob, 60, salt(1)))
-	uassert.NotEqual(t, base, OfferSeal(7, alice, 61, salt(1)))
-	uassert.NotEqual(t, base, OfferSeal(7, alice, 60, salt(2)))
+	// The documented text, hashed here the long way.
+	want := func(text string) string {
+		sum := sha256.Sum256([]byte(text))
+		sum[0] = 0
+		return hex.EncodeToString(sum[:])
+	}
+	uassert.Equal(t, want("parley:close:v2:"+runtime.ChainID()+":"+selfPath+":3"), c)
+	uassert.Equal(t, want("parley:handover:v1:"+runtime.ChainID()+":"+selfPath+":3:"+alice.String()), h)
 }
 
-func TestCloseContext(t *testing.T) {
-	c := closeContext(3, 1)
-	uassert.Equal(t, 64, len(c))
-	// The first byte is zero, so the value always fits as a proof input.
-	uassert.Equal(t, "00", c[:2])
-	uassert.True(t, isHex(c))
-	uassert.Equal(t, c, closeContext(3, 1))
-	uassert.NotEqual(t, c, closeContext(3, 2))
-	uassert.NotEqual(t, c, closeContext(4, 1))
-}
-
-func TestLimitRuleIsAskedAboutTheBestOffer(cur realm, t *testing.T) {
+// A rule is told exactly what is on chain, and nothing it could use to reach
+// back into this realm.
+func TestRulesAreAskedTheRightQuestions(cur realm, t *testing.T) {
 	fresh()
 	setup()
-	var seen LimitQuery
+	var (
+		posted PostQuery
+		handed HandOverQuery
+		closed CloseQuery
+	)
 	const spy = "gno.land/r/test/spy"
-	if !limitRules.Has(spy) {
-		limitRules.Set(spy, LimitRule(func(q LimitQuery) bool {
-			seen = q
-			return true
-		}))
+	if !privacyRules.Has(spy) {
+		privacyRules.Set(spy, &privacyRule{
+			post:     func(q PostQuery) bool { posted = q; return true },
+			handOver: func(q HandOverQuery) bool { handed = q; return true },
+			closing:  func(q CloseQuery) bool { closed = q; return true },
+		})
 	}
 	as(cur, owner)
 	pay(ownerDep)
-	id := Post(cross(cur), "swap", "Spy", "", Receiving, "0badc0de", spy, "", window, step, ownerDep, offerDep)
-	offerAs(cur, id, alice, 90, 1)
-	offerAs(cur, id, bob, 150, 2)
-	skip(window)
-	openAs(cur, id, alice, 90, 1)
-	openAs(cur, id, bob, 150, 2)
-	as(cur, owner)
-	Close(cross(cur), id, true, "c0ffee")
+	id := Post(cross(cur), "swap", "Spy", "", Receiving, "0badc0de", "c0de", spy, "", window, step, ownerDep, offerDep)
+	uassert.Equal(t, owner, posted.Owner)
+	uassert.Equal(t, Receiving, posted.Direction)
+	uassert.Equal(t, "0badc0de", posted.Sealed)
+	uassert.Equal(t, "c0de", posted.OwnerKey)
 
-	uassert.Equal(t, id, seen.RequestID)
-	uassert.Equal(t, "0badc0de", seen.Sealed)
-	uassert.Equal(t, Receiving, seen.Direction)
-	uassert.Equal(t, int64(150), seen.Amount) // the best offer, not the first
-	uassert.Equal(t, closeContext(id, 1), seen.Context)
-	uassert.True(t, seen.Meets)
-	uassert.Equal(t, "c0ffee", seen.Proof)
+	as(cur, alice)
+	pay(offerDep)
+	Offer(cross(cur), id, "a11ce0")
+	as(cur, bob)
+	pay(offerDep)
+	Offer(cross(cur), id, "b0b0")
+	as(cur, carol)
+	pay(offerDep)
+	Offer(cross(cur), id, "ca401e")
+	skip(window)
+
+	as(cur, carol)
+	HandOver(cross(cur), id, "10c4ed", "c0ffee")
+	uassert.Equal(t, id, handed.RequestID)
+	uassert.Equal(t, carol, handed.Filler)
+	uassert.Equal(t, "c0de", handed.OwnerKey)
+	uassert.Equal(t, "ca401e", handed.Seal)
+	uassert.Equal(t, "10c4ed", handed.Locked)
+	uassert.Equal(t, handOverContext(id, carol), handed.Context)
+	uassert.Equal(t, "c0ffee", handed.Proof)
+	// The locked copy is kept for the owner to read.
+	uassert.True(t, strings.Contains(OffersJSON(id), `"handed":true,"locked":"10c4ed"`))
+
+	as(cur, alice)
+	HandOver(cross(cur), id, "aa", "")
+	skip(step) // bob does not hand over
+
+	as(cur, owner)
+	// Even with a rule that says yes to everything, the winner must be an
+	// offer that was handed over.
+	uassert.AbortsWithMessage(t, cur, "the winner must be an offer that was handed over", func() {
+		Close(cross(cur), id, true, 1, 150, "d00d")
+	})
+	Close(cross(cur), id, true, 2, 150, "d00d")
+	uassert.Equal(t, id, closed.RequestID)
+	uassert.Equal(t, "0badc0de", closed.Sealed)
+	uassert.Equal(t, Receiving, closed.Direction)
+	uassert.Equal(t, closeContext(id), closed.Context)
+	uassert.True(t, closed.Meets)
+	uassert.Equal(t, 2, closed.Winner)
+	uassert.Equal(t, int64(150), closed.Amount)
+	uassert.Equal(t, "d00d", closed.Proof)
+	// One entry per slot. bob's slot is empty because he did not hand over,
+	// and so are the 29 slots nobody used.
+	uassert.Equal(t, "a11ce0,,ca401e"+strings.Repeat(",", MaxOffers-3), closed.Seals)
+	uassert.Equal(t, MaxOffers, len(strings.Split(closed.Seals, ",")))
 	uassert.False(t, busy)
 	booksBalance(t)
 }
@@ -1084,25 +1278,30 @@ func TestViews(cur realm, t *testing.T) {
 	uassert.True(t, strings.Contains(j, `"title":"Logo for a bakery"`))
 	uassert.True(t, strings.Contains(j, `"status":"open"`))
 	uassert.True(t, strings.Contains(j, `"phase":"taking offers"`))
-	uassert.True(t, strings.Contains(j, `"offers":1`))
+	uassert.True(t, strings.Contains(j, `"offers":1,"handed":0`))
+	uassert.True(t, strings.Contains(j, `"ownerKey":"`+plainKey+`"`))
+	uassert.True(t, strings.Contains(j, `"privacyRule":"`+plainRule+`"`))
 	// The limit itself is nowhere in what the realm shows; only its seal is.
 	uassert.True(t, strings.Contains(j, `"sealed":"`+sealedLimit(100)+`"`))
 
-	// A sealed offer shows no amount.
 	o := OffersJSON(id)
 	uassert.True(t, strings.Contains(o, `"filler":"`+alice.String()+`"`))
-	uassert.True(t, strings.Contains(o, `"opened":false,"amount":0`))
+	uassert.True(t, strings.Contains(o, `"seal":"`+seal(60, 1)+`","handed":false,"locked":""`))
 
-	uassert.PanicsWithMessage(t, cur, "no offer is opened", func() { ClosingInputs(id) })
+	uassert.PanicsWithMessage(t, cur, "no offer is handed over", func() { ClosingInputs(id) })
 	skip(window)
-	openAs(cur, id, alice, 60, 1)
+	handAs(cur, id, alice, 60, 1)
 	ci := ClosingInputs(id)
-	uassert.True(t, strings.Contains(ci, `"offer":0,"amount":60,"direction":0`))
-	uassert.True(t, strings.Contains(ci, `"context":"`+closeContext(id, 0)+`"`))
-	uassert.True(t, strings.Contains(OffersJSON(id), `"opened":true,"amount":60`))
+	uassert.True(t, strings.Contains(ci, `{"direction":0,"sealed":"`+sealedLimit(100)+`"`))
+	uassert.True(t, strings.Contains(ci, `"context":"`+closeContext(id)+`"`))
+	uassert.True(t, strings.Contains(ci, `"seals":["`+seal(60, 1)+`",""`))
+	uassert.Equal(t, MaxOffers-1, strings.Count(ci, `""`))
+	uassert.True(t, strings.Contains(OffersJSON(id), `"handed":true,"locked":"`+lockedPrefix+seal(60, 1)+`"`))
+	uassert.Equal(t, handOverContext(id, alice), HandOverContext(id, alice))
 
 	uassert.PanicsWithMessage(t, cur, "no such request", func() { RequestJSON(424242) })
 	uassert.PanicsWithMessage(t, cur, "no such request", func() { StatusOf(0) })
+	uassert.PanicsWithMessage(t, cur, "no such request", func() { HandOverContext(424242, alice) })
 }
 
 func TestJSONEscaping(t *testing.T) {
@@ -1122,7 +1321,7 @@ func TestRenderCleansWhatUsersTyped(cur realm, t *testing.T) {
 	pay(ownerDep)
 	title := "Cheap | [click](http://evil.example) <script>"
 	details := "# Not a heading\n\n| a | b |\n[link](javascript:alert(1))"
-	id := Post(cross(cur), "other", title, details, Paying, sealedLimit(1), plainRule, "", window, step, ownerDep, offerDep)
+	id := Post(cross(cur), "other", title, details, Paying, sealedLimit(1), plainKey, plainRule, "", window, step, ownerDep, offerDep)
 
 	home := Render("")
 	uassert.True(t, strings.Contains(home, "# Parley"))
@@ -1152,22 +1351,33 @@ func TestRenderCleansWhatUsersTyped(cur realm, t *testing.T) {
 	}
 }
 
-func TestRenderShowsSealedAndOpenedOffers(cur realm, t *testing.T) {
+func TestRenderShowsEachStageOfAnOffer(cur realm, t *testing.T) {
 	fresh()
-	id := post(cur, Paying, 2000000, "")
-	offerAs(cur, id, alice, 1500000, 1)
-	offerAs(cur, id, bob, 1250000, 2)
-	page := Render(utoa(id))
-	uassert.True(t, strings.Contains(page, "| sealed |"))
-	uassert.False(t, strings.Contains(page, "1.5 GNOT"))
+	id := threeOffers(cur, Paying, 2000000, 1500000, 1250000, 1100000)
+	row := func(n int) string {
+		for _, line := range strings.Split(Render(utoa(id)), "\n") {
+			if strings.HasPrefix(line, "| "+itoa(int64(n))+" | ") {
+				return line
+			}
+		}
+		return ""
+	}
+	uassert.True(t, strings.HasSuffix(row(1), "| sealed |"))
 
-	skip(window)
-	openAs(cur, id, alice, 1500000, 1)
-	openAs(cur, id, bob, 1250000, 2)
-	closeAs(cur, id, true)
-	page = Render(utoa(id))
-	uassert.True(t, strings.Contains(page, "1.5 GNOT"))
-	uassert.True(t, strings.Contains(page, "1.25 GNOT (won)"))
+	handAs(cur, id, alice, 1500000, 1)
+	handAs(cur, id, bob, 1250000, 2)
+	uassert.True(t, strings.HasSuffix(row(1), "| sealed, handed to the owner |"))
+	uassert.True(t, strings.HasSuffix(row(3), "| sealed |"))
+
+	// carol, with the lowest offer, never hands hers over.
+	skip(step)
+	uassert.True(t, strings.HasSuffix(row(3), "| sealed, not handed over |"))
+
+	closeAs(cur, id, true, 1, 1250000)
+	uassert.True(t, strings.HasSuffix(row(1), "| sealed, handed to the owner |"))
+	uassert.True(t, strings.HasSuffix(row(2), "| 1.25 GNOT (won) |"))
+	uassert.True(t, strings.HasSuffix(row(3), "| sealed, not handed over |"))
+	page := Render(utoa(id))
 	uassert.True(t, strings.Contains(page, "| Winning amount | 1.25 GNOT |"))
 	// The limit stays sealed even after the request is matched.
 	uassert.True(t, strings.Contains(page, "| Limit | sealed |"))
@@ -1189,10 +1399,10 @@ func TestEveryoneCanWithdrawEverything(cur realm, t *testing.T) {
 
 	// 1. Settled by release.
 	id := threeOffers(cur, Paying, 100, 80, 60, 120)
-	openAs(cur, id, alice, 80, 1)
-	openAs(cur, id, bob, 60, 2)
-	openAs(cur, id, carol, 120, 3)
-	closeAs(cur, id, true)
+	handAs(cur, id, alice, 80, 1)
+	handAs(cur, id, bob, 60, 2)
+	handAs(cur, id, carol, 120, 3)
+	closeAs(cur, id, true, 1, 60)
 	as(cur, owner)
 	pay(60)
 	Fund(cross(cur), id)
@@ -1200,18 +1410,15 @@ func TestEveryoneCanWithdrawEverything(cur realm, t *testing.T) {
 	Release(cross(cur), id)
 
 	// 2. No deal.
-	id = post(cur, Paying, 10, "")
-	offerAs(cur, id, alice, 60, 1)
-	skip(window)
-	openAs(cur, id, alice, 60, 1)
-	closeAs(cur, id, false)
+	id = oneOffer(cur, Paying, 10, 60)
+	closeAs(cur, id, false, 0, 0)
 
-	// 3. Expired, with one offer never opened.
+	// 3. Expired, with one offer never handed over.
 	id = post(cur, Receiving, 100, "")
 	offerAs(cur, id, alice, 150, 1)
 	offerAs(cur, id, bob, 160, 2)
 	skip(window)
-	openAs(cur, id, alice, 150, 1)
+	handAs(cur, id, alice, 150, 1)
 	skip(2 * step)
 	as(cur, dave)
 	Expire(cross(cur), id)
@@ -1220,8 +1427,8 @@ func TestEveryoneCanWithdrawEverything(cur realm, t *testing.T) {
 	id = post(cur, Receiving, 100, "")
 	offerAs(cur, id, carol, 150, 3)
 	skip(window)
-	openAs(cur, id, carol, 150, 3)
-	closeAs(cur, id, true)
+	handAs(cur, id, carol, 150, 3)
+	closeAs(cur, id, true, 0, 150)
 	skip(step)
 	as(cur, dave)
 	Default(cross(cur), id)
@@ -1230,8 +1437,8 @@ func TestEveryoneCanWithdrawEverything(cur realm, t *testing.T) {
 	id = post(cur, Paying, 100, "")
 	offerAs(cur, id, bob, 70, 2)
 	skip(window)
-	openAs(cur, id, bob, 70, 2)
-	closeAs(cur, id, true)
+	handAs(cur, id, bob, 70, 2)
+	closeAs(cur, id, true, 0, 70)
 	as(cur, owner)
 	pay(70)
 	Fund(cross(cur), id)
@@ -1245,7 +1452,7 @@ func TestEveryoneCanWithdrawEverything(cur realm, t *testing.T) {
 	id = post(cur, Paying, 100, "")
 	skip(window)
 	as(cur, owner)
-	Close(cross(cur), id, false, "")
+	Close(cross(cur), id, false, 0, 0, "")
 
 	booksBalance(t)
 	h, _, _ := Books()

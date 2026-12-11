@@ -183,6 +183,73 @@ async function proveClose({ limit, limitSalt, direction, context, offers }) {
   return snarkjs.groth16.fullProve(input, f.wasm, f.zkey);
 }
 
+// The hex forms below are exactly what the chain programs take and give.
+//
+//   field element  32 bytes, big-endian
+//   owner key      x | y                          (64 bytes)
+//   locked copy    rX | rY | ctAmount | ctSalt    (128 bytes)
+//   proof          A | B | C                      (256 bytes)
+
+function hex32(n) {
+  const h = BigInt(n).toString(16);
+  if (h.length > 64) throw new Error("number wider than 32 bytes");
+  return h.padStart(64, "0");
+}
+
+function fromHex(h, parts) {
+  if (!/^[0-9a-f]*$/.test(h) || h.length !== 64 * parts) throw new Error(`expected ${32 * parts} bytes of lowercase hex`);
+  const out = [];
+  for (let i = 0; i < parts; i++) out.push(BigInt("0x" + h.slice(64 * i, 64 * (i + 1))));
+  return out;
+}
+
+const encodeKey = (publicKey) => hex32(publicKey[0]) + hex32(publicKey[1]);
+const decodeKey = (h) => fromHex(h, 2);
+
+const encodeLocked = (offer) =>
+  hex32(offer.rPoint[0]) + hex32(offer.rPoint[1]) + hex32(offer.ctAmount) + hex32(offer.ctSalt);
+
+function decodeLocked(h) {
+  const [rX, rY, ctAmount, ctSalt] = fromHex(h, 4);
+  return { rPoint: [rX, rY], ctAmount, ctSalt };
+}
+
+// encodeProof turns a snarkjs proof into the 256 bytes the chain takes.
+// snarkjs writes a G2 coordinate as [real, imag]; the chain reads
+// imag | real, so the two halves are swapped.
+function encodeProof(proof) {
+  const g1 = (p) => hex32(p[0]) + hex32(p[1]);
+  const g2 = (p) => hex32(p[0][1]) + hex32(p[0][0]) + hex32(p[1][1]) + hex32(p[1][0]);
+  return g1(proof.pi_a) + g2(proof.pi_b) + g1(proof.pi_c);
+}
+
+// weakKeys lists the 8 points an owner key must never be: with one of them,
+// anyone could read the offers locked to it.
+async function weakKeys() {
+  const bj = await babyjub();
+  const step = bj.mulPointEscalar(bj.Generator, SUBORDER); // a point of order 8
+  const out = [];
+  let q = step;
+  for (let i = 0; i < 8; i++) {
+    out.push(await fromPoint(q));
+    q = bj.addPoint(q, step);
+  }
+  return out;
+}
+
+// goodOwnerKey reports whether publicKey can safely have offers locked to
+// it: it is on the curve and is not one of the weak keys. A filler's device
+// checks this before sending an offer; the chain's privacy rule checks the
+// same thing when the request is posted.
+async function goodOwnerKey(publicKey) {
+  if (publicKey[0] < 0n || publicKey[0] >= P || publicKey[1] < 0n || publicKey[1] >= P) return false;
+  if (!(await onCurve(publicKey))) return false;
+  for (const w of await weakKeys()) {
+    if (w[0] === publicKey[0] && w[1] === publicKey[1]) return false;
+  }
+  return true;
+}
+
 async function verify(name, publicSignals, proof) {
   const vkey = require(files(name).vkey);
   return snarkjs.groth16.verify(vkey, publicSignals, proof);
@@ -210,5 +277,14 @@ module.exports = {
   proveOffer,
   pickBest,
   proveClose,
+  hex32,
+  fromHex,
+  encodeKey,
+  decodeKey,
+  encodeLocked,
+  decodeLocked,
+  encodeProof,
+  weakKeys,
+  goodOwnerKey,
   verify,
 };

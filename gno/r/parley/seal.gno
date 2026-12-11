@@ -22,31 +22,32 @@ func isHex(s string) bool {
 	return true
 }
 
-// OfferSeal is what a filler sends as a sealed offer. It is the SHA-256, in
-// lowercase hex, of the text
-//
-//	parley:offer:v1:<request id>:<filler address>:<amount>:<salt>
-//
-// where salt is 32 random bytes in lowercase hex. The request id and the
-// filler's address are part of the text, so a seal copied from someone else
-// or from another request can never be opened.
-func OfferSeal(requestID uint64, filler address, amount int64, salt string) string {
-	text := "parley:offer:v1:" + utoa(requestID) + ":" + filler.String() + ":" + itoa(amount) + ":" + salt
-	sum := sha256.Sum256([]byte(text))
-	return hex.EncodeToString(sum[:])
-}
-
-// closeContext is the value a closing proof must be bound to. It is the
-// SHA-256 of
-//
-//	parley:close:v1:<chain id>:<this realm's path>:<request id>:<offer index>
-//
-// with the first byte set to zero, so the number is always small enough to
-// be a public input of the proof. It ties a proof to one offer on one
-// request in this realm on this chain.
-func closeContext(requestID uint64, offerIndex int) string {
-	text := "parley:close:v1:" + runtime.ChainID() + ":" + selfPath + ":" + utoa(requestID) + ":" + itoa(int64(offerIndex))
+// contextOf hashes text with SHA-256 and sets the first byte to zero, so the
+// number is always small enough to be a public input of a proof.
+func contextOf(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	sum[0] = 0
 	return hex.EncodeToString(sum[:])
+}
+
+// handOverContext is the value a filler's hand-over proof must be bound to.
+// It is made from the text
+//
+//	parley:handover:v1:<chain id>:<this realm's path>:<request id>:<filler address>
+//
+// It ties a proof to one filler on one request in this realm on this chain,
+// so a locked copy taken from someone else, or from another request, is
+// refused.
+func handOverContext(requestID uint64, filler address) string {
+	return contextOf("parley:handover:v1:" + runtime.ChainID() + ":" + selfPath + ":" + utoa(requestID) + ":" + filler.String())
+}
+
+// closeContext is the value a closing proof must be bound to. It is made
+// from the text
+//
+//	parley:close:v2:<chain id>:<this realm's path>:<request id>
+//
+// It ties a proof to one request in this realm on this chain.
+func closeContext(requestID uint64) string {
+	return contextOf("parley:close:v2:" + runtime.ChainID() + ":" + selfPath + ":" + utoa(requestID))
 }

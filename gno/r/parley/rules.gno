@@ -33,28 +33,32 @@ func RegisterOfferRule(cur realm, fn OfferRule) {
 	chain.Emit("OfferRuleRegistered", "rule", path)
 }
 
-// RegisterLimitRule registers the calling realm's limit rule.
-func RegisterLimitRule(cur realm, fn LimitRule) {
+// RegisterPrivacyRule registers the calling realm's privacy rule: the check
+// run when a request is posted, the check run when an offer is handed over,
+// and the check run at closing.
+func RegisterPrivacyRule(cur realm, post PostCheck, handOver HandOverCheck, closing CloseCheck) {
 	enter()
 	refuseCoins()
 	path := ruleCaller(cur)
-	if fn == nil {
+	if post == nil || handOver == nil || closing == nil {
 		panic("rule is nil")
 	}
-	if limitRules.Has(path) {
-		panic("this realm already registered a limit rule")
+	if privacyRules.Has(path) {
+		panic("this realm already registered a privacy rule")
 	}
-	limitRules.Set(path, fn)
-	chain.Emit("LimitRuleRegistered", "rule", path)
+	privacyRules.Set(path, &privacyRule{post: post, handOver: handOver, closing: closing})
+	chain.Emit("PrivacyRuleRegistered", "rule", path)
 }
 
-// HasOfferRule and HasLimitRule report whether a rule is registered.
-func HasOfferRule(path string) bool { return offerRules.Has(path) }
-func HasLimitRule(path string) bool { return limitRules.Has(path) }
+// HasOfferRule and HasPrivacyRule report whether a rule is registered.
+func HasOfferRule(path string) bool   { return offerRules.Has(path) }
+func HasPrivacyRule(path string) bool { return privacyRules.Has(path) }
 
-// askOfferRules runs every offer rule of the request. The busy flag is set
-// for the whole time foreign code runs. If a rule panics the transaction is
-// aborted and nothing here is kept, so the flag cannot get stuck.
+// The ask functions run code from other realms. The busy flag is set for
+// the whole time that code runs. If a rule panics the transaction is aborted
+// and nothing here is kept, so the flag cannot get stuck.
+
+// askOfferRules runs every offer rule of the request.
 func askOfferRules(r *request, filler address) bool {
 	q := OfferQuery{RequestID: r.id, Owner: r.owner, Filler: filler}
 	busy = true
@@ -70,10 +74,26 @@ func askOfferRules(r *request, filler address) bool {
 	return ok
 }
 
-func askLimitRule(r *request, q LimitQuery) bool {
-	fn := limitRules.Get(r.limitRule).(LimitRule)
+func askPost(rule string, q PostQuery) bool {
+	pr := privacyRules.Get(rule).(*privacyRule)
 	busy = true
-	ok := fn(q)
+	ok := pr.post(q)
+	busy = false
+	return ok
+}
+
+func askHandOver(r *request, q HandOverQuery) bool {
+	pr := privacyRules.Get(r.privacyRule).(*privacyRule)
+	busy = true
+	ok := pr.handOver(q)
+	busy = false
+	return ok
+}
+
+func askClose(r *request, q CloseQuery) bool {
+	pr := privacyRules.Get(r.privacyRule).(*privacyRule)
+	busy = true
+	ok := pr.closing(q)
 	busy = false
 	return ok
 }

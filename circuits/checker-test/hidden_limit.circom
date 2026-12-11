@@ -1,9 +1,16 @@
 pragma circom 2.1.6;
 
-include "node_modules/circomlib/circuits/poseidon.circom";
-include "node_modules/circomlib/circuits/comparators.circom";
-include "node_modules/circomlib/circuits/bitify.circom";
+include "../node_modules/circomlib/circuits/poseidon.circom";
+include "../node_modules/circomlib/circuits/comparators.circom";
+include "../node_modules/circomlib/circuits/bitify.circom";
 
+// This small circuit is kept as test data. The proofs and key that the
+// proof-checker package (gno/p/groth16) is tested with were made from it,
+// and make_vectors.js in this folder prints them again. Parley itself now
+// uses sealed_offer.circom and best_offer.circom.
+//
+// To compile it:  npx circom2 checker-test/hidden_limit.circom --r1cs -o build
+//
 // HiddenLimit proves how one offer compares with a sealed limit, without
 // showing the limit.
 //

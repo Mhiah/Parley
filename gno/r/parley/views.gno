@@ -35,10 +35,10 @@ func phase(r *request, t int64) string {
 		switch {
 		case t < r.offerEnd:
 			return "taking offers"
-		case canClose(r, t) && r.nOpened == len(r.offers):
+		case canClose(r, t) && r.nHanded == len(r.offers):
 			return "waiting for the owner to close"
-		case t < r.revealEnd:
-			return "opening offers"
+		case t < r.handEnd:
+			return "handing over offers"
 		case t < r.proofEnd:
 			return "waiting for the owner to close"
 		default:
@@ -107,7 +107,8 @@ func RequestJSON(id uint64) string {
 	b.WriteString(`,"details":` + jsonString(r.details))
 	b.WriteString(`,"direction":` + itoa(int64(r.direction)))
 	b.WriteString(`,"sealed":` + jsonString(r.sealed))
-	b.WriteString(`,"limitRule":` + jsonString(r.limitRule))
+	b.WriteString(`,"ownerKey":` + jsonString(r.ownerKey))
+	b.WriteString(`,"privacyRule":` + jsonString(r.privacyRule))
 	b.WriteString(`,"offerRules":[`)
 	for i, p := range r.offerRules {
 		if i > 0 {
@@ -120,7 +121,7 @@ func RequestJSON(id uint64) string {
 	b.WriteString(`,"offerDeposit":` + itoa(r.offerDeposit))
 	b.WriteString(`,"postedAt":` + itoa(r.postedAt))
 	b.WriteString(`,"offerEnd":` + itoa(r.offerEnd))
-	b.WriteString(`,"revealEnd":` + itoa(r.revealEnd))
+	b.WriteString(`,"handEnd":` + itoa(r.handEnd))
 	b.WriteString(`,"proofEnd":` + itoa(r.proofEnd))
 	b.WriteString(`,"fundEnd":` + itoa(r.fundEnd))
 	b.WriteString(`,"confirmEnd":` + itoa(r.confirmEnd))
@@ -128,7 +129,7 @@ func RequestJSON(id uint64) string {
 	b.WriteString(`,"status":` + jsonString(statusNames[r.status]))
 	b.WriteString(`,"phase":` + jsonString(phase(r, t)))
 	b.WriteString(`,"offers":` + itoa(int64(len(r.offers))))
-	b.WriteString(`,"opened":` + itoa(int64(r.nOpened)))
+	b.WriteString(`,"handed":` + itoa(int64(r.nHanded)))
 	b.WriteString(`,"winner":` + itoa(int64(r.winner)))
 	b.WriteString(`,"amount":` + itoa(r.amount))
 	b.WriteString(`,"payment":` + itoa(r.payment))
@@ -137,7 +138,8 @@ func RequestJSON(id uint64) string {
 }
 
 // OffersJSON returns the offers on a request as a JSON list, in the order
-// they were sent. An offer's amount is 0 until it is opened.
+// they were sent. It never holds an amount: an offer's amount is only in its
+// locked copy, which the owner alone can read.
 func OffersJSON(id uint64) string {
 	r := mustRequest(id)
 	var b strings.Builder
@@ -149,8 +151,8 @@ func OffersJSON(id uint64) string {
 		b.WriteString(`{"index":` + itoa(int64(i)))
 		b.WriteString(`,"filler":` + jsonString(o.filler.String()))
 		b.WriteString(`,"seal":` + jsonString(o.seal))
-		b.WriteString(`,"opened":` + boolWord(o.opened))
-		b.WriteString(`,"amount":` + itoa(o.amount))
+		b.WriteString(`,"handed":` + boolWord(o.handed))
+		b.WriteString(`,"locked":` + jsonString(o.locked))
 		b.WriteString(`,"deposit":` + itoa(o.deposit))
 		b.WriteString("}")
 	}
@@ -158,18 +160,34 @@ func OffersJSON(id uint64) string {
 	return b.String()
 }
 
-// ClosingInputs returns what the owner needs to make the closing proof: the
-// best opened offer, its amount, and the context the proof must be bound to.
-// It panics if no offer is opened.
+// HandOverContext returns the value filler's hand-over proof for this
+// request must be bound to.
+func HandOverContext(id uint64, filler address) string {
+	return handOverContext(mustRequest(id).id, filler)
+}
+
+// ClosingInputs returns what the owner needs, besides their own secret and
+// the locked copies in OffersJSON, to make the closing proof: the sealed
+// limit, the direction, the context the proof must be bound to, and the
+// seal in every offer slot exactly as the privacy rule will be given them.
+// It panics if no offer is handed over.
 func ClosingInputs(id uint64) string {
 	r := mustRequest(id)
-	b := r.best()
-	if b < 0 {
-		panic("no offer is opened")
+	if r.nHanded == 0 {
+		panic("no offer is handed over")
 	}
-	return `{"offer":` + itoa(int64(b)) +
-		`,"amount":` + itoa(r.offers[b].amount) +
-		`,"direction":` + itoa(int64(r.direction)) +
-		`,"sealed":` + jsonString(r.sealed) +
-		`,"context":` + jsonString(closeContext(r.id, b)) + `}`
+	seals := strings.Split(r.seals(), ",")
+	var b strings.Builder
+	b.WriteString(`{"direction":` + itoa(int64(r.direction)))
+	b.WriteString(`,"sealed":` + jsonString(r.sealed))
+	b.WriteString(`,"context":` + jsonString(closeContext(r.id)))
+	b.WriteString(`,"seals":[`)
+	for i, s := range seals {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(jsonString(s))
+	}
+	b.WriteString("]}")
+	return b.String()
 }

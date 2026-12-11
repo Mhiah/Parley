@@ -114,6 +114,49 @@ test("someone without the owner's secret cannot read any offer", async () => {
   assert.strictEqual(read, null);
 });
 
+test("the hex forms sent to the chain turn back into the same values", async () => {
+  const owner = await z.ownerKeys(z.randomField());
+  const key = z.encodeKey(owner.publicKey);
+  assert.strictEqual(key.length, 128);
+  assert.deepStrictEqual(z.decodeKey(key), owner.publicKey);
+
+  const offer = await z.lockOffer({ amount: 3_100_000n, ownerKey: owner.publicKey });
+  const locked = z.encodeLocked(offer);
+  assert.strictEqual(locked.length, 256);
+  const back = z.decodeLocked(locked);
+  assert.deepStrictEqual(back, { rPoint: offer.rPoint, ctAmount: offer.ctAmount, ctSalt: offer.ctSalt });
+  // The owner reads the offer from the hex alone.
+  const read = await z.readOffer({ secretKey: owner.secretKey, commitment: BigInt("0x" + z.hex32(offer.commitment)), ...back });
+  assert.strictEqual(read.amount, 3_100_000n);
+
+  const { proof } = await z.proveOffer({ offer, ownerKey: owner.publicKey, context: 9n });
+  const p = z.encodeProof(proof);
+  assert.strictEqual(p.length, 512);
+  assert.ok(/^[0-9a-f]+$/.test(p));
+  // G2 halves are swapped: the chain reads imag | real.
+  assert.strictEqual(p.slice(128, 192), z.hex32(proof.pi_b[0][1]));
+  assert.strictEqual(p.slice(192, 256), z.hex32(proof.pi_b[0][0]));
+
+  assert.strictEqual(z.hex32(0n), "0".repeat(64));
+  assert.strictEqual(z.hex32(255n), "0".repeat(62) + "ff");
+  assert.throws(() => z.hex32(1n << 256n));
+  assert.throws(() => z.decodeKey(key.toUpperCase()));
+  assert.throws(() => z.decodeKey(key.slice(2)));
+  assert.throws(() => z.decodeLocked(key));
+});
+
+test("a filler's device can tell a good owner key from a bad one", async () => {
+  const owner = await z.ownerKeys(z.randomField());
+  assert.strictEqual(await z.goodOwnerKey(owner.publicKey), true);
+  const weak = await z.weakKeys();
+  assert.strictEqual(weak.length, 8);
+  assert.strictEqual(new Set(weak.map((p) => p.join())).size, 8);
+  for (const w of weak) assert.strictEqual(await z.goodOwnerKey(w), false);
+  assert.strictEqual(await z.goodOwnerKey([owner.publicKey[0], (owner.publicKey[1] + 1n) % z.P]), false);
+  assert.strictEqual(await z.goodOwnerKey([owner.publicKey[0] + z.P, owner.publicKey[1]]), false);
+  assert.strictEqual(await z.goodOwnerKey([0n, 0n]), false);
+});
+
 module.exports = run;
 if (require.main === module) {
   run().then((ok) => process.exit(ok ? 0 : 1));

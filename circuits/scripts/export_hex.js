@@ -39,6 +39,6 @@ const signalsToHex = (signals) => signals.map(fe);
 module.exports = { fe, g1, g2, vkToHex, proofToHex, signalsToHex };
 
 if (require.main === module) {
-  const vk = JSON.parse(fs.readFileSync(process.argv[2] || "keys/verification_key.json", "utf8"));
+  const vk = JSON.parse(fs.readFileSync(process.argv[2] || "keys/sealed_offer_vkey.json", "utf8"));
   console.log(JSON.stringify(vkToHex(vk), null, 2));
 }

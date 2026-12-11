@@ -1,8 +1,9 @@
-// Tests for the hidden-limit circuit.
+// Tests for the small hidden-limit circuit, which is kept as test data for
+// the proof-checker package.
 //
 // Run with:  npm test
 // It uses the committed files in keys/, so the tests check the exact key the
-// chain program is given.
+// proof checker is tested with.
 //
 // Each case states what must happen before it runs. A case passes only if the
 // circuit does exactly that.
@@ -12,7 +13,7 @@ const fs = require("node:fs");
 const snarkjs = require("snarkjs");
 const { poseidon2 } = require("poseidon-lite");
 
-const KEYS = path.join(__dirname, "..", "keys");
+const KEYS = path.join(__dirname, "keys");
 const WASM = path.join(KEYS, "hidden_limit.wasm");
 const ZKEY = path.join(KEYS, "hidden_limit.zkey");
 const VKEY = JSON.parse(fs.readFileSync(path.join(KEYS, "verification_key.json"), "utf8"));

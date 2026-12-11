@@ -17,8 +17,8 @@ var (
 	credits   avl.Tree // address -> int64 (ugnot the address may withdraw)
 	completed avl.Tree // address -> int (deals finished as payer or payee)
 
-	offerRules avl.Tree // realm path -> OfferRule
-	limitRules avl.Tree // realm path -> LimitRule
+	offerRules   avl.Tree // realm path -> OfferRule
+	privacyRules avl.Tree // realm path -> *privacyRule
 
 	// held is every ugnot locked inside requests: deposits and payments.
 	// owed is every ugnot waiting in credits. Together they are what this

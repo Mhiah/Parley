@@ -67,7 +67,8 @@ func renderHome() string {
 	var b strings.Builder
 	b.WriteString("# Parley\n\n")
 	b.WriteString("Post a request with a sealed limit. Take sealed offers. ")
-	b.WriteString("A zero-knowledge proof shows whether the best offer meets the limit, and the limit is never shown.\n\n")
+	b.WriteString("One zero-knowledge proof picks the best offer and shows whether it meets the limit. ")
+	b.WriteString("The limit and the offers that do not win are never shown.\n\n")
 	if lastID == 0 {
 		b.WriteString("No requests yet.\n")
 		return b.String()
@@ -129,7 +130,7 @@ func renderRequest(r *request) string {
 	b.WriteString("| Owner | " + r.owner.String() + " |\n")
 	b.WriteString("| Owner is | " + directionWord(r.direction) + " |\n")
 	b.WriteString("| Limit | sealed |\n")
-	b.WriteString("| Limit rule | " + sanitize.TableCell(r.limitRule) + " |\n")
+	b.WriteString("| Privacy rule | " + sanitize.TableCell(r.privacyRule) + " |\n")
 	rules := "none"
 	if len(r.offerRules) > 0 {
 		rules = sanitize.TableCell(strings.Join(r.offerRules, ", "))
@@ -137,7 +138,7 @@ func renderRequest(r *request) string {
 	b.WriteString("| Offer rules | " + rules + " |\n")
 	b.WriteString("| Offer deposit | " + gnot(r.offerDeposit) + " |\n")
 	b.WriteString("| Offers close | " + when(r.offerEnd) + " |\n")
-	b.WriteString("| Offers must be opened by | " + when(r.revealEnd) + " |\n")
+	b.WriteString("| Offers must be handed over by | " + when(r.handEnd) + " |\n")
 	b.WriteString("| Owner must close by | " + when(r.proofEnd) + " |\n")
 	if r.status == StatusMatched || r.status == StatusFunded || r.status == StatusSettled ||
 		r.status == StatusRefunded || r.status == StatusDefaulted {
@@ -156,12 +157,16 @@ func renderRequest(r *request) string {
 	}
 	b.WriteString("| # | From | Offer |\n|---|---|---|\n")
 	for i, o := range r.offers {
+		// Only the winning amount is ever written here. Every other offer
+		// stays sealed.
 		shown := "sealed"
-		if o.opened {
-			shown = gnot(o.amount)
-			if i == r.winner {
-				shown += " (won)"
-			}
+		switch {
+		case i == r.winner:
+			shown = gnot(r.amount) + " (won)"
+		case o.handed:
+			shown = "sealed, handed to the owner"
+		case r.status != StatusOpen || t >= r.handEnd:
+			shown = "sealed, not handed over"
 		}
 		b.WriteString("| " + itoa(int64(i+1)) + " | " + short(o.filler) + " | " + shown + " |\n")
 	}
