@@ -1,0 +1,20 @@
+{
+  "name": "parley-web",
+  "private": true,
+  "type": "module",
+  "description": "Parley's website: post requests, send sealed offers, close with one proof, settle",
+  "scripts": {
+    "zk": "node scripts/copy-zk.mjs",
+    "dev": "npm run zk && vite",
+    "build": "npm run zk && vite build",
+    "preview": "vite preview",
+    "test": "node test/core.test.mjs"
+  },
+  "dependencies": {
+    "poseidon-lite": "0.3.0"
+  },
+  "devDependencies": {
+    "vite": "5.4.11",
+    "snarkjs": "0.8.0"
+  }
+}
