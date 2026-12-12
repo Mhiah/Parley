@@ -2,7 +2,7 @@
 
 **Post what you want with your limit sealed, take sealed offers, and let one zero-knowledge proof pick the best. The limit and the offers that lose are never shown.**
 
-Parley is intent and programmable privacy using ZK, built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet as a test copy, and the whole flow has been run there with real proofs.
+Programmable intents and privacy, using ZK. Parley is built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet as a test copy, the whole flow has been run there with real proofs, and there is a website where every step is done from a wallet, with the proofs made in the browser.
 
 ## The problem
 
@@ -223,6 +223,8 @@ Deposits are what keep each side honest:
 | Best offer circuit | 34 | passed |
 | Whole request, off chain, and the helper code | 6 | passed |
 | Small circuit kept as test data for the proof checker | 20 | passed |
+| Website's own sealing, locking and stage code, against the helper code above | 11 | passed |
+| Whole requests through the website in a real browser, on a local chain | 32 checks | passed |
 
 One of the best-offer tests compares the circuit with a second way of getting the answer, written differently on purpose, over 300 random requests.
 
@@ -255,6 +257,23 @@ These were tried on the way, and each was refused:
 - an offer from someone not approved, or with no finished deal
 
 You can see those requests on the test copy: [requests 1 to 3](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley).
+
+### The whole flow through the website
+
+`web/test/browser_e2e.py` drives the website in a real browser (Chrome), on a local chain running the same programs. Four people each get their own browser profile and their own wallet: an owner and three fillers. The wallet is a stand-in that follows the Adena wallet's documented requests and answers and signs with throwaway test keys, so the site's own wallet code runs unchanged. On 12 December 2026 all 32 checks passed:
+
+- **Posting.** A job, a swap where the winner delivers the token, and a swap where the owner's tokens are locked when posting (faucet, approval and post as one transaction of three calls). A secret file downloads on posting.
+- **Sealed offers.** Seven, through the page. The owner sees none of them while offers are open; a filler sees only their own.
+- **An offer rule.** The owner approves one person on the Rules page; someone else's offer is refused, and the page says why in the program's own words.
+- **Hand-overs.** Seven, each with a proof made in that filler's browser. All seven took 12 seconds together, transactions included.
+- **The owner's secret.** With the browser's storage cleared, the owner cannot read offers or close, and is told why. Restoring the downloaded file brings it back.
+- **Closing.** The owner sees the three amounts, read on their own device, and closes with one proof made in the browser (about 3 seconds, transaction included). The public page then shows the winner and 3.1 GNOT, and neither losing amount nor the limit. The chain's own data holds neither.
+- **Settling.** The job is paid and released. One swap settles by the winner's delivery in one transaction, the other by the winner's payment.
+- **Withdrawing.** GNOT and tokens together in one transaction, and Parley's books balance.
+- **A phone-sized screen.** Home, request, post and rules fit 390 pixels with no sideways scrolling.
+- **The deploy page.** All six programs put on chain from a wallet, under that wallet's own address; the new copy answers and its rules registered themselves.
+
+What this run does not show: the real Adena wallet has not signed a transaction from the site yet. That is the next check, and it needs a person with the wallet.
 
 ### Gas on the Onyx testnet
 
@@ -294,8 +313,8 @@ Network: Onyx testnet, chain id `onyx-1`.
 | Swaps settled in one transaction, and the script version | Done |
 | Whole flow on the Onyx testnet | Passed |
 | Library for other builders | The proof checker `gno/p/groth16` can be imported now. Nothing else is packaged yet |
-| Website | Not built yet. Today the flow is run from the command line |
-| Final deployment under the name `parley` | After the website |
+| Website | Built, in `web/`. Tested end to end in a browser on a local chain. Not yet tried with the real Adena wallet, and not yet hosted |
+| Final deployment under the name `parley` | Next, from the deploy page in the website |
 | Demo video | After the website |
 
 ## Repository layout
@@ -305,8 +324,8 @@ circuits/
   sealed_offer.circom      the filler's proof
   best_offer.circom        the owner's closing proof
   keys/                    proving and verifying keys for both (testnet only)
-  lib/parley.js            seal, lock, read and prove; used by the tests, the
-                           end-to-end run, and later the website
+  lib/parley.js            seal, lock, read and prove; used by the tests and
+                           the end-to-end run
   scripts/
     build.sh               compile the circuits and make new keys
     make_gno_key.js        write the privacy rule's key file from keys/
@@ -322,6 +341,18 @@ gno/
   r/trackrecord/           offer rule: track record
   r/testtoken/             a token with no value, for trying swaps
   scripts/settle_swap/     swap settlement as one Gno script
+web/
+  src/config.js            the network and the programs' paths, in one place
+  src/core/zk.js           seal, lock, read and prove, for the browser
+  src/core/chain.js        reads the chain straight from the browser
+  src/core/wallet.js       builds each transaction and hands it to the wallet
+  src/core/actions.js      every action as the transaction it becomes
+  src/core/stage.js        where a request stands and what it waits for
+  src/core/secrets.js      limits and prices kept on the device, with a copy
+  src/pages/               home, post, request, your desk, rules, deploy
+  test/core.test.mjs       checks the browser code against circuits/lib
+  test/browser_e2e.py      whole requests through the site in a real browser
+  test/fake_wallet.py      the stand-in wallet the browser test uses
 ```
 
 ## Run it
@@ -373,6 +404,32 @@ node scripts/e2e.js
 ```
 
 The top of `circuits/scripts/e2e.js` lists every setting, including the ones for running it against a testnet.
+
+**The website**
+
+```bash
+cd web
+npm install
+npm test          # the browser code against the helper code; needs npm install in circuits/ first
+npm run dev       # the site, reading the Onyx test copy
+```
+
+`VITE_NETWORK=local npm run dev` points it at a local chain started as above. People use it with the [Adena](https://adena.app) wallet. Nothing runs on a server: the site reads the chain from the browser, seals and proves in the browser, and the wallet signs.
+
+**The whole flow through the website**
+
+With the local chain running and four funded keys with empty passwords:
+
+```bash
+cd web
+VITE_NETWORK=local npm run build && npx vite preview --port 4173 &
+pip install playwright
+KEYS=/path/to/keys NAMES=owner,f1,f2,f3 \
+PARLEY=gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley \
+python3 test/browser_e2e.py
+```
+
+It needs Chrome; `CHROME=/path/to/chrome` says where. `DEPLOY=1` also runs the deploy page, and `SHOTS=/some/folder` saves a picture of each screen.
 
 ## Networks
 
