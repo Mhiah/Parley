@@ -21,8 +21,8 @@
 package main
 
 import (
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/testtoken"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/testtoken"
 )
 
 const (

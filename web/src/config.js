@@ -2,8 +2,12 @@
 // a chain is in this file.
 //
 // The network is chosen when the site is built: VITE_NETWORK=local npm run dev
-export const SOURCE_NS = "g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e";
-const NS = SOURCE_NS; // "g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e";
+// The address the programs live under: the wallet that put them on chain.
+// The repo's gno folder is written with this address in its package paths.
+export const SOURCE_NS = "g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp";
+const NS = SOURCE_NS;
+// An earlier test copy, put on chain from a throwaway key while building.
+const TEST_COPY_NS = "g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e";
 
 function network({ base, ns = NS, ...rest }) {
   const parley = `gno.land/r/${ns}/${base}`;
@@ -33,8 +37,19 @@ const NETWORKS = {
     label: "Local chain. Test coins only.",
     realValue: false,
   }),
-  // The test copy on the Onyx testnet.
+  // Parley on the Onyx testnet.
+  onyx: network({
+    base: "parley",
+    chainId: "onyx-1",
+    chainName: "Gno.land Onyx testnet",
+    rpc: "https://rpc.onyx.testnets.gno.land",
+    gnoweb: "https://onyx.testnets.gno.land",
+    label: "Onyx testnet. Test coins only.",
+    realValue: false,
+  }),
+  // The earlier test copy on the Onyx testnet.
   "onyx-test": network({
+    ns: TEST_COPY_NS,
     base: "parleytest/parley",
     chainId: "onyx-1",
     chainName: "Gno.land Onyx testnet",
@@ -45,7 +60,7 @@ const NETWORKS = {
   }),
 };
 
-const chosen = import.meta.env?.VITE_NETWORK || "onyx-test";
+const chosen = import.meta.env?.VITE_NETWORK || "onyx";
 if (!NETWORKS[chosen]) throw new Error(`unknown network: ${chosen}`);
 export const NET = NETWORKS[chosen];
 

@@ -13,7 +13,7 @@ import (
 	"gno.land/p/nt/avl/v0"
 	"gno.land/p/nt/testutils/v0"
 	"gno.land/p/nt/uassert/v0"
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/testtoken"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/testtoken"
 )
 
 // These tests use a plain stand-in for the privacy rule so every path of the

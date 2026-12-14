@@ -7,10 +7,10 @@ import (
 
 	"gno.land/p/nt/testutils/v0"
 	"gno.land/p/nt/uassert/v0"
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
 )
 
-const self = "gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/approved"
+const self = "gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/approved"
 
 var (
 	owner = testutils.TestAddress("owner")

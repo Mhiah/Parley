@@ -22,7 +22,7 @@ func as(cur realm, who address) {
 }
 
 func TestTokenIsRegistered(t *testing.T) {
-	uassert.Equal(t, "gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/testtoken.PTT", Key())
+	uassert.Equal(t, "gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/testtoken.PTT", Key())
 	uassert.True(t, grc20reg.Get(Key()) == Token)
 	uassert.Equal(t, "PTT", Token.GetSymbol())
 	uassert.Equal(t, 6, Token.GetDecimals())

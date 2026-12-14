@@ -37,8 +37,8 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"gno.land/p/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/groth16"
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
+	"gno.land/p/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/groth16"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
 )
 
 const (

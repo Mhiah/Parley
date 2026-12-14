@@ -7,12 +7,12 @@ import (
 
 	"gno.land/p/nt/testutils/v0"
 	"gno.land/p/nt/uassert/v0"
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
 )
 
 const (
-	self       = "gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/trackrecord"
-	parleyPath = "gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
+	self       = "gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/trackrecord"
+	parleyPath = "gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
 	// yesRule is a privacy rule that accepts everything. It lets these
 	// tests run real deals through Parley without proofs; what is tested
 	// here is who may offer, not what an offer says.

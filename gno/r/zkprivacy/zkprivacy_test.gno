@@ -6,7 +6,7 @@ import (
 
 	"gno.land/p/nt/testutils/v0"
 	"gno.land/p/nt/uassert/v0"
-	"gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
+	"gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
 )
 
 // The sealed offers and proofs used here are real. They are in
@@ -50,7 +50,7 @@ func withSeal(v closeVector, slot int, seal string) closeVector {
 }
 
 func TestRuleIsRegisteredWithParley(t *testing.T) {
-	uassert.True(t, parley.HasPrivacyRule("gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley/zkprivacy"))
+	uassert.True(t, parley.HasPrivacyRule("gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/zkprivacy"))
 }
 
 func TestKeysAreValid(t *testing.T) {
