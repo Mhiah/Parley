@@ -2,7 +2,7 @@
 
 **Post what you want with your limit sealed, take sealed offers, and let one zero-knowledge proof pick the best. The limit and the offers that lose are never shown.**
 
-Programmable intents and privacy, using ZK. Parley is built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet as a test copy, the whole flow has been run there with real proofs, and there is a website where every step is done from a wallet, with the proofs made in the browser.
+Programmable intents and privacy, using ZK. Parley is built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet, the whole flow has been run there with real proofs, and there is a website where every step is done from a wallet, with the proofs made in the browser: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**.
 
 ## The problem
 
@@ -121,7 +121,7 @@ Writing a new offer rule takes a few lines:
 ```go
 package regulars
 
-import "gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley"
+import "gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley"
 
 func init(cur realm) {
 	parley.RegisterOfferRule(cross(cur), Check)
@@ -256,7 +256,7 @@ These were tried on the way, and each was refused:
 - a payment below the winning amount
 - an offer from someone not approved, or with no finished deal
 
-You can see those requests on the test copy: [requests 1 to 3](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley).
+That run was against an earlier test copy, where you can still see those requests: [requests 1 to 3](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley).
 
 ### The whole flow through the website
 
@@ -273,7 +273,7 @@ You can see those requests on the test copy: [requests 1 to 3](https://onyx.test
 - **A phone-sized screen.** Home, request, post and rules fit 390 pixels with no sideways scrolling.
 - **The deploy page.** All six programs put on chain from a wallet, under that wallet's own address; the new copy answers and its rules registered themselves.
 
-What this run does not show: the real Adena wallet has not signed a transaction from the site yet. That is the next check, and it needs a person with the wallet.
+What this run does not show is the real Adena wallet. Since then the real wallet has connected to the live site and signed all six deployments through it. It has not yet taken a whole request from posting to payment.
 
 ### Gas on the Onyx testnet
 
@@ -291,30 +291,37 @@ The testnet charges 1 ugnot for every 1,000 gas.
 
 ## Live deployment (testnet)
 
-This is the **test copy**, under the name `parleytest`. The final copy goes up under the name `parley` once the website is confirmed against this one, and this section will be updated then.
+Website: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**. It needs the [Adena](https://adena.app) wallet, switched to the Onyx testnet.
 
 Network: Onyx testnet, chain id `onyx-1`.
 
 | Program | Path on chain |
 |---|---|
-| Main program | [`gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley) |
-| Privacy rule | [`…/parleytest/parley/zkprivacy`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley/zkprivacy) |
-| Approved fillers | [`…/parleytest/parley/approved`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley/approved) |
-| Track record | [`…/parleytest/parley/trackrecord`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley/trackrecord) |
-| Test token | [`…/parleytest/parley/testtoken`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley/testtoken) |
-| Proof checker | `gno.land/p/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley/groth16` |
+| Main program | [`gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley`](https://onyx.testnets.gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley) |
+| Privacy rule | [`…/parley/zkprivacy`](https://onyx.testnets.gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/zkprivacy) |
+| Approved fillers | [`…/parley/approved`](https://onyx.testnets.gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/approved) |
+| Track record | [`…/parley/trackrecord`](https://onyx.testnets.gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/trackrecord) |
+| Test token | [`…/parley/testtoken`](https://onyx.testnets.gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/testtoken) |
+| Proof checker | [`gno.land/p/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/groth16`](https://onyx.testnets.gno.land/p/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley/groth16) |
+
+All six were put on chain on 14 December 2026 from an Adena wallet, through the website's own deploy page: the wallet showed each program and signed it, and no key left the wallet. The programs live under that wallet's address, `g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp`.
+
+The code files in this repo's `gno` folder are the files on chain. On the same day each of the 17 was read back from the chain and compared with the repo, and all 17 were identical.
+
+An earlier test copy, put up from a throwaway key on 11 December while building, is still at [`gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley). The command-line run described above was against that copy.
 
 ## Status
 
 | Part | State |
 |---|---|
 | Circuits, keys and helper code | Done |
-| Main program, privacy rule, two offer rules, test token | Done, tested, live as a test copy |
+| Main program, privacy rule, two offer rules, test token | Done, tested, live on the Onyx testnet |
 | Swaps settled in one transaction, and the script version | Done |
 | Whole flow on the Onyx testnet | Passed |
 | Library for other builders | The proof checker `gno/p/groth16` can be imported now. Nothing else is packaged yet |
-| Website | Built, in `web/`. Tested end to end in a browser on a local chain. Not yet tried with the real Adena wallet, and not yet hosted |
-| Final deployment under the name `parley` | Next, from the deploy page in the website |
+| Website | Live at [parley-olive.vercel.app](https://parley-olive.vercel.app). Tested end to end in a browser on a local chain. The real Adena wallet has connected and put all six programs on chain through it; a whole request with the real wallet is the next check |
+| Deployment on the Onyx testnet | Done, from an Adena wallet through the deploy page |
+| Deployment on mainnet | Next. Mainnet holds each new program until an approver enables it |
 | Demo video | After the website |
 
 ## Repository layout
@@ -387,7 +394,7 @@ Start a chain with the programs loaded:
 
 ```bash
 cd gno
-NS=g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e
+NS=g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp
 gnodev local -no-watch -empty-blocks -empty-blocks-interval 1 \
   -paths "gno.land/p/$NS/parley/groth16,gno.land/r/$NS/parley,gno.land/r/$NS/parley/zkprivacy,gno.land/r/$NS/parley/approved,gno.land/r/$NS/parley/trackrecord,gno.land/r/$NS/parley/testtoken" .
 ```
@@ -396,7 +403,7 @@ Make four keys with empty passwords, fund them, and run:
 
 ```bash
 cd circuits
-P=gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley
+P=gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley
 PARLEY=$P RULE=$P/zkprivacy TESTTOKEN=$P/testtoken SCRIPTS=1 \
 APPROVED=$P/approved TRACKRECORD=$P/trackrecord \
 OWNER=owner@/path/to/keys FILLERS=f1@/path/to/keys,f2@/path/to/keys,f3@/path/to/keys \
@@ -411,7 +418,7 @@ The top of `circuits/scripts/e2e.js` lists every setting, including the ones for
 cd web
 npm install
 npm test          # the browser code against the helper code; needs npm install in circuits/ first
-npm run dev       # the site, reading the Onyx test copy
+npm run dev       # the site, reading Parley on the Onyx testnet
 ```
 
 `VITE_NETWORK=local npm run dev` points it at a local chain started as above. People use it with the [Adena](https://adena.app) wallet. Nothing runs on a server: the site reads the chain from the browser, seals and proves in the browser, and the wallet signs.
@@ -425,7 +432,7 @@ cd web
 VITE_NETWORK=local npm run build && npx vite preview --port 4173 &
 pip install playwright
 KEYS=/path/to/keys NAMES=owner,f1,f2,f3 \
-PARLEY=gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parley \
+PARLEY=gno.land/r/g127ql8prjxl0zkycdzyseqcvj4eaejj5pnncprp/parley \
 python3 test/browser_e2e.py
 ```
 
