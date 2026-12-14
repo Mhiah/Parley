@@ -1,10 +1,13 @@
-@font-face { font-display: swap; font-family: "Bricolage"; src: url("/fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; }
-@font-face { font-display: swap; font-family: "Hanken"; src: url("/fonts/hanken.woff2") format("woff2"); font-weight: 100 900; }
+/* Inter is served from the site for devices that have no Apple system font. */
+@font-face { font-display: swap; font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
 
 :root {
   --paper: #EEF1EE;      /* the desk the sheets lie on */
   --sheet: #FFFFFF;      /* a sheet of paper */
-  --ink: #12263F;        /* writing */
+  --foreground: #12263F; /* writing */
+  --ink: var(--foreground);
+  /* One family for the whole site: the system font on Apple devices, Inter everywhere else. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   --quiet: #5A6A75;      /* notes in the margin */
   --rule: #CCD4D0;       /* ruled lines */
   --bar: #0B0B0C;        /* a redaction bar: hidden */
@@ -14,9 +17,18 @@
 }
 * { box-sizing: border-box; }
 html { background: var(--paper); }
-body { margin: 0; color: var(--ink); font: 400 17px/1.5 "Hanken", sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+body {
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-size: 17px; font-weight: 400; line-height: 1.5;
+}
+/* Figures line up in columns where amounts and dates are listed, and nowhere else. */
+table, .rows, .mk, .mine, .steps, .input input { font-variant-numeric: tabular-nums; }
 a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-h1, h2, h3 { font-family: "Bricolage", sans-serif; margin: 0; letter-spacing: -0.02em; }
+h1, h2, h3 { font-family: var(--font-sans); margin: 0; letter-spacing: -0.02em; }
 h1 { font-weight: 700; font-size: 44px; line-height: 1.05; }
 h2 { font-weight: 650; font-size: 27px; line-height: 1.15; }
 h3 { font-weight: 650; font-size: 19px; line-height: 1.25; letter-spacing: -0.01em; }
@@ -26,7 +38,7 @@ p { margin: 0; }
 
 /* ---- top bar ---- */
 .top { display: flex; align-items: center; gap: 36px; padding: 20px 56px; border-bottom: 1px solid var(--rule); background: var(--paper); }
-.mark { font: 800 26px/1 "Bricolage", sans-serif; letter-spacing: -0.04em; text-decoration: none; display: flex; align-items: center; gap: 10px; }
+.mark { font: 800 26px/1 var(--font-sans); letter-spacing: -0.04em; text-decoration: none; display: flex; align-items: center; gap: 10px; }
 .mark i { display: inline-block; width: 30px; height: 15px; background: var(--bar); }
 .top nav { display: flex; gap: 28px; font-size: 16px; }
 .top nav a { text-decoration: none; padding: 4px 0; }
@@ -54,7 +66,7 @@ p { margin: 0; }
 /* ---- sheets ---- */
 .sheet { background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; }
 .sheet .head { display: flex; align-items: baseline; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--rule); }
-.sheet .head .no { font: 650 15px/1 "Bricolage", sans-serif; color: var(--quiet); }
+.sheet .head .no { font: 650 15px/1 var(--font-sans); color: var(--quiet); }
 .sheet .body { padding: 22px 24px; }
 .rows { display: grid; grid-template-columns: 210px 1fr; }
 .rows > div { padding: 11px 0; border-bottom: 1px solid var(--rule); }
@@ -68,7 +80,7 @@ td.num, th.num { text-align: right; padding-right: 0; }
 .addr { font-size: 15px; color: var(--quiet); }
 
 /* ---- actions ---- */
-.btn { display: inline-block; font: 600 16.5px/1 "Hanken", sans-serif; padding: 14px 20px; border-radius: 6px; border: 1px solid var(--ink); background: var(--sheet); color: var(--ink); text-decoration: none; }
+.btn { display: inline-block; font: 600 16.5px/1 var(--font-sans); padding: 14px 20px; border-radius: 6px; border: 1px solid var(--ink); background: var(--sheet); color: var(--ink); text-decoration: none; }
 .btn.go { background: var(--ink); color: #fff; }
 .btn.slim { padding: 9px 13px; font-size: 15px; }
 .field { display: block; }
@@ -98,8 +110,8 @@ td.num, th.num { text-align: right; padding-right: 0; }
 .steps { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--rule); border-radius: 3px; background: var(--sheet); }
 .steps > div { padding: 14px 18px 16px; border-right: 1px solid var(--rule); }
 .steps > div:last-child { border-right: 0; }
-.steps .n { font: 700 15px/1 "Bricolage", sans-serif; color: var(--quiet); }
-.steps b { display: block; font: 650 18px/1.2 "Bricolage", sans-serif; margin: 8px 0 4px; }
+.steps .n { font: 700 15px/1 var(--font-sans); color: var(--quiet); }
+.steps b { display: block; font: 650 18px/1.2 var(--font-sans); margin: 8px 0 4px; }
 .steps .done { color: var(--quiet); }
 .steps .now { box-shadow: inset 0 4px 0 var(--ink); }
 .foot { padding: 26px 56px 40px; border-top: 1px solid var(--rule); color: var(--quiet); font-size: 14.5px; display: flex; gap: 28px; }
