@@ -151,6 +151,8 @@ export function bind(root, d, ctx) {
     $("[data-carry]", root).textContent = `One transaction in your wallet${calls > 1 ? ` with ${calls} calls` : ""}, carrying your ${dep ? gnot(dep) : ""} deposit.`;
   };
   form.addEventListener("input", sync);
+  // A note in red goes as soon as its box is changed.
+  form.addEventListener("input", (ev) => { if (ev.target.name) err(ev.target.name, ""); });
   form.addEventListener("change", sync);
   sync();
 

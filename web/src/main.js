@@ -87,7 +87,7 @@ function alertLine(text) {
     line.id = "shell-says";
     line.className = "status small bad";
     line.setAttribute("role", "alert");
-    line.style.margin = "14px 56px 0";
+    line.style.margin = "14px 32px 0";
     app.querySelector(".top")?.after(line);
   }
   line.textContent = text;
@@ -142,6 +142,8 @@ async function show({ keep = false } = {}) {
   const saved = same ? typed() : null;
   const scroll = window.scrollY;
   app.innerHTML = String(frame(page.key, page.view(data, ctx)));
+  // A page moves into place once, when it opens, and not when it is only read again.
+  if (!same) app.querySelector("main.page")?.classList.add("enter");
   if (saved) retype(saved);
   bindShell();
   page.bind?.(app, data, ctx);

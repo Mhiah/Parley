@@ -1,0 +1,29 @@
+/* The directions to choose from. Each one is a Fine-log design: three fonts,
+   eight colours and the shape values. Only the chosen one stays in the end. */
+
+@font-face { font-display: swap; font-family: "Inter"; src: url("/fonts/inter.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-display: swap; font-family: "Poppins"; src: url("/fonts/poppins-500.woff2") format("woff2"); font-weight: 500; }
+@font-face { font-display: swap; font-family: "Poppins"; src: url("/fonts/poppins-600.woff2") format("woff2"); font-weight: 600; }
+@font-face { font-display: swap; font-family: "JetBrains Mono"; src: url("/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; }
+
+/* Light, with one colour. The page is the pale grey she chose (#F7F7F8), panels are
+   white, text is near-black, main buttons are black, and the only colour is the navy she
+   chose (#0B1220): the text, the main buttons, the winning offer, what is selected.
+   Headings are Poppins set tight, text is Inter, figures are JetBrains Mono. */
+:root {
+  color-scheme: light;
+  --bg: #F7F7F8; --surface: #FFFFFF; --text: #0B1220; --muted: #5F6672; --border: #E0E0E1;
+  --primary: #0B1220; --secondary: #0B1220; --accent: #0B1220;
+  --tint: #ECEEF2;
+  --btn: #0B1220; --on-btn: #FFFFFF;
+  --on-primary: #FFFFFF; --on-secondary: #FFFFFF; --on-accent: #FFFFFF; --up: #0B1220; --down: #D0200A;
+  --font-head: "Poppins", sans-serif; --font-body: "Inter", sans-serif; --font-num: "JetBrains Mono", monospace;
+  --head-weight: 500;
+  --r: 20px; --rb: 10px; --pad: 26px; --gap: 24px; --ls: -0.04em;
+  --shadow: 0 1px 2px rgba(17, 17, 19, 0.04), 0 10px 28px rgba(17, 17, 19, 0.05);
+  --lift: 0 2px 4px rgba(17, 17, 19, 0.05), 0 22px 44px rgba(17, 17, 19, 0.10);
+  --card: #FFFFFF;
+  --card-line: #E6E6E8;
+  --stage: #FFFFFF;
+  --page-glow: none; --btn-glow: none; --fig-glow: none;
+}

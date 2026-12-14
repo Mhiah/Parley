@@ -17,7 +17,8 @@ export const gnot = (ugnot) => `${units(ugnot, 6)} GNOT`;
 // parseUnits("3.1", 6) -> 3100000n. Returns null for anything that is not a
 // plain positive number with at most `decimals` places.
 export function parseUnits(text, decimals = 6) {
-  const t = String(text).trim().replace(/,/g, "");
+  // Text copied from a chat or a document can carry characters that cannot be seen.
+  const t = String(text).replace(/[\u200B-\u200D\u2060\uFEFF,]/g, "").trim();
   if (!/^\d+(\.\d+)?$/.test(t)) return null;
   const [whole, frac = ""] = t.split(".");
   if (frac.length > decimals) return null;

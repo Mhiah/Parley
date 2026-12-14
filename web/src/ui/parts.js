@@ -55,3 +55,16 @@ export function needWallet(what) {
     <p class="small quiet">Parley uses the Adena wallet. It never sees your keys: every transaction is shown to you in the wallet first.</p>
   </div></div>`;
 }
+
+// Small line drawings, drawn in the colour of the text around them.
+const ICONS = {
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  seal: '<rect x="4" y="6" width="16" height="12" rx="2.5"/><path d="M4.5 8 12 13l7.5-5"/>',
+  key: '<circle cx="8" cy="15" r="3.5"/><path d="m10.5 12.5 8.5-8.5M16 7l2.5 2.5M13.5 9.500l2 2"/>',
+  check: '<path d="M12 3 5 6v5.5c0 4.200 2.900 7.400 7 9.500 4.100-2.100 7-5.300 7-9.500V6z"/><path d="m9 12 2.200 2.200L15.500 10"/>',
+  coins: '<ellipse cx="9" cy="8" rx="5.5" ry="3"/><path d="M3.5 8v4c0 1.700 2.500 3 5.500 3"/><ellipse cx="15" cy="14.500" rx="5.5" ry="3"/><path d="M9.5 14.500v3c0 1.700 2.500 3 5.500 3s5.500-1.300 5.500-3v-3"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  eye: '<path d="M2.5 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+};
+export const icon = (name, size = 20) =>
+  html([`<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`]);
