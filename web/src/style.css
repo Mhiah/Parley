@@ -312,8 +312,9 @@ table[data-list] tr[data-kind]:hover td { background: color-mix(in srgb, var(--t
 }
 @media (max-width: 760px) {
   .top { height: auto; padding: 12px 18px; gap: 10px; grid-template-columns: 1fr auto; background: var(--bg); }
-  .top nav { grid-row: 2; grid-column: 1 / -1; overflow-x: auto; }
-  .top nav a { padding: 7px 12px; }
+  /* On a phone all four links fit in the pill, so it never has to scroll. */
+  .top nav { grid-row: 2; grid-column: 1 / -1; overflow: hidden; justify-content: space-between; font-size: clamp(0.68rem, 3.4vw, 0.82rem); }
+  .top nav a { padding: 7px clamp(6px, 2.4vw, 11px); }
   .top .right { gap: 10px; }
   .net { display: none; }
   .page { padding: 32px 18px 64px; }
