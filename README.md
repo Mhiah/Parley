@@ -4,6 +4,8 @@
 
 Programmable intents and privacy, using ZK. Parley is built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet, the whole flow has been run there with real proofs, and there is a website where every step is done from a wallet, with the proofs made in the browser: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**.
 
+![The Parley home page: the headline beside three sealed offers, with live numbers read from the chain](docs/img/home.png)
+
 ## The problem
 
 In any negotiation, the side that shows its number first loses.
@@ -273,11 +275,36 @@ That run was against an earlier test copy, where you can still see those request
 - **A phone-sized screen.** Home, request, post and rules fit 390 pixels with no sideways scrolling.
 - **The deploy page.** All six programs put on chain from a wallet, under that wallet's own address; the new copy answers and its rules registered themselves.
 
-What this run does not show is the real Adena wallet. Since then the real wallet has connected to the live site and signed all six deployments through it. It has not yet taken a whole request from posting to payment.
+The same run was repeated on 14 December 2026 after the site's look changed, without the deploy step, and all 31 checks passed.
+
+### A whole request with the real wallet
+
+The run above uses a stand-in wallet. On 14 December 2026 the real Adena wallet took one request from posting to payment on the live site, against the live programs on the Onyx testnet:
+
+1. **Posted** from Adena: a job, "Logo for a bakery", with a sealed limit of 5 GNOT and a 2 GNOT deposit. The secret file downloaded.
+2. **Three sealed offers** came from three other addresses: 4.2, 3.1 and 4.9 GNOT. The chain showed three offers and no amounts.
+3. **Handed over** after the offer time ended, each with its own proof.
+4. **Closed** from Adena with one proof made in that browser. The owner's page showed the three amounts; the chain recorded only the winner and 3.1 GNOT.
+5. **Locked and released** from Adena: 3.1 GNOT went into Parley and then to the winner.
+
+Read back from the chain afterwards: request 1 is settled at 3.1 GNOT, the two amounts that lost are nowhere on chain, and Parley's books balance (it owed 6.6 GNOT and held 6.6 GNOT before the withdrawals, and both figures fell together as people withdrew).
+
+![A settled request as everyone sees it: the limit is a sealed bar, and only the winner and the winning amount are shown](docs/img/request.png)
+
+The picture is request 2 on the live copy, seen without a wallet. The limit stays a sealed bar, and the two offers that lost appear nowhere.
+
+This run also found a flaw in the form, since fixed: a number pasted with a hidden character was refused, and the note in red stayed after the box was corrected.
 
 ### Gas on the Onyx testnet
 
-The testnet charges 1 ugnot for every 1,000 gas.
+The testnet charges 1 ugnot for every 1,000 gas. The table lists the gas each step used and the fee for that gas.
+
+**It is not the whole cost.** On top of gas, the chain locks a storage deposit of 100 ugnot for every byte of new data a step writes, taken from the sender. Measured from wallet balances on the live copy:
+
+- The owner of request 1 spent about 1.3 GNOT in fees and storage deposit across posting, closing, locking, releasing and withdrawing (14 December 2026, real Adena wallet).
+- Releasing request 2 took 0.66 GNOT from its owner (15 December 2026), and was refused while that account held 0.53 GNOT.
+
+The website also asks for more gas than a step uses, to be safe, and pays 2 ugnot per 1,000 on what it asks for. Per-step storage figures have not been measured yet, and the site's gas settings have not been tightened.
 
 | Step | Gas | Fee |
 |---|---|---|
@@ -308,6 +335,20 @@ All six were put on chain on 14 December 2026 from an Adena wallet, through the 
 
 The code files in this repo's `gno` folder are the files on chain. On the same day each of the 17 was read back from the chain and compared with the repo, and all 17 were identical.
 
+**Requests on the live copy.** As of 15 December 2026 it holds five requests, all posted and answered through the website:
+
+| Request | Kind | Posted from | State |
+|---|---|---|---|
+| 1. Logo for a bakery | Job | The Adena wallet | Settled at 3.1 GNOT |
+| 2. Translate a product page into French | Job | A test key | Settled at 2.2 GNOT |
+| 3. Landing page for a clinic | Job | A test key | Taking offers until 22 December, 3 sealed offers |
+| 4. 200 bags of cement, delivered to Ikeja | Supplies | A test key | Taking offers until 22 December, 2 sealed offers |
+| 5. 40 GPU hours for a fine-tune | Computing | A test key | Taking offers until 22 December, 2 sealed offers |
+
+Requests 2 to 5 and every offer came from four throwaway test keys, to give the site something to show. They are real transactions on the testnet, and they are not real customers. After request 2 settled, Parley's books read: 3.7 GNOT held in open requests, 0.2 GNOT owed in credits, 3.9 GNOT at its address.
+
+![The open requests on the live copy](docs/img/requests.png)
+
 An earlier test copy, put up from a throwaway key on 11 December while building, is still at [`gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley`](https://onyx.testnets.gno.land/r/g15hukngnyq3n6fyzsty4ajn5jg2c5u8tga5q55e/parleytest/parley). The command-line run described above was against that copy.
 
 ## Status
@@ -319,10 +360,10 @@ An earlier test copy, put up from a throwaway key on 11 December while building,
 | Swaps settled in one transaction, and the script version | Done |
 | Whole flow on the Onyx testnet | Passed |
 | Library for other builders | The proof checker `gno/p/groth16` can be imported now. Nothing else is packaged yet |
-| Website | Live at [parley-olive.vercel.app](https://parley-olive.vercel.app). Tested end to end in a browser on a local chain. The real Adena wallet has connected and put all six programs on chain through it; a whole request with the real wallet is the next check |
+| Website | Live at [parley-olive.vercel.app](https://parley-olive.vercel.app). Tested end to end in a browser on a local chain. The real Adena wallet has put all six programs on chain through it and taken a whole request from posting to payment |
 | Deployment on the Onyx testnet | Done, from an Adena wallet through the deploy page |
-| Deployment on mainnet | Next. Mainnet holds each new program until an approver enables it |
-| Demo video | After the website |
+| Deployment on mainnet | Next, from the same wallet. The hackathon's organisers send the GNOT for it to builds that pass their review. The organisers announced that from 15 December 2026 mainnet publishes a new program by itself once it passes the chain's automatic check; before that an approver had to enable each one |
+| Demo video | Being made |
 
 ## Repository layout
 
