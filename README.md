@@ -225,6 +225,7 @@ Deposits are what keep each side honest:
 | Sealed offer circuit | 21 | passed |
 | Best offer circuit | 34 | passed |
 | Whole request, off chain, and the helper code | 6 | passed |
+| Both circuits, randomised | 16 | passed |
 | Small circuit kept as test data for the proof checker | 20 | passed |
 | Website's own sealing, locking and stage code, against the helper code above | 11 | passed |
 | Website: what is saved on a device, what is sent to the chain, what a person is told | 22 | passed |
@@ -234,6 +235,8 @@ Deposits are what keep each side honest:
 One of the best-offer tests compares the circuit with a second way of getting the answer, written differently on purpose, over 300 random requests.
 
 Six of the main program's tests are randomised. Between them they run 860 made-up requests, with 1 to 32 offers each, some never handed over, some paid and some abandoned by the payer. After every call they check that what the program holds equals what is locked in requests plus what it owes. They check that the recorded winner is the best handed-over offer, and the earlier one on a tie. At the end everyone withdraws, and the program must be left holding nothing, with coins in equal to coins out. One of them tries more than 1,000 wrong closing claims, and every one must be refused. The numbers come from a fixed seed, so a failure can be run again.
+
+The randomised circuit tests run 150 offers from 1 to the largest amount, then 150 more spoiled in 8 different ways and 60 with amounts out of range; the circuit refuses every one. They run 300 requests with amounts and limits across the whole range against the plain answer. They run 400 requests where the owner changes an offer or leaves one out, and no proof can be made for any. They check that offers in a different order give the same deal, that a worse offer added changes nothing and a better one always wins, and that numbers written into an empty slot never change the answer. 16 real proofs are made: none checks for another offer or request (120 tries), and changing any single public value stops a proof checking (308 tries).
 
 The website's tests do the same for the code that runs on a person's device: 5,000 random requests, people and moments to check that each task is offered only to the person and at the time the program accepts; 2,000 random amounts written and read back; 160 tampered locked offers, all caught; and checks that a limit, a price, a recovery phrase and a password never appear in what is sent or saved in the clear.
 
