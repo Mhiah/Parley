@@ -15,7 +15,6 @@ export function top(here, wallet) {
     <a class="mark" href="#/"><i></i>Parley</a>
     <nav>${LINKS.map(([text, href, key]) => html`<a class="${key === here ? "here" : ""}" href="${href}">${text}</a>`)}</nav>
     <div class="right">
-      <span class="net">${NET.label}</span>
       <button class="wallet" type="button" data-wallet title="${wallet.address}">${wallet.ready ? shortAddr(wallet.address) : "Connect wallet"}</button>
     </div>
   </header>`;
