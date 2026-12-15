@@ -48,6 +48,27 @@ async function during(button, fn) {
   }
 }
 
+// copyText puts text on the clipboard, with an older way as a fallback for browsers that refuse the first.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    const t = document.createElement("textarea");
+    t.value = text;
+    t.setAttribute("readonly", "");
+    t.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    (document.querySelector("dialog[open]") || document.body).append(t);
+    t.select();
+    let done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (e2) {}
+    t.remove();
+    return done;
+  }
+}
+
 const head = (title) => html`<div class="dlghead"><h3>${title}</h3><button class="x" type="button" data-close aria-label="Close">Close</button></div>`;
 
 // ---- which wallet ----
@@ -91,6 +112,7 @@ async function setUp() {
         <div data-new class="stack">
           <p>Write these 12 words down, in order, on paper. They are the only way to get this key back. Parley cannot recover them for you.</p>
           <ol class="words">${phrase.split(" ").map((w) => html`<li>${w}</li>`)}</ol>
+          <p class="btnrow"><button class="btn slim" type="button" data-copywords>Copy the 12 words</button><span class="small quiet" data-copied role="status"></span></p>
           <label class="opt"><input class="sr" type="checkbox" name="wrote"><span class="box"></span><span>I wrote the 12 words down.</span></label>
         </div>
         <div data-old class="stack" hidden>
@@ -108,6 +130,9 @@ async function setUp() {
       d.addEventListener("change", () => {
         d.querySelector("[data-new]").hidden = how() !== "new";
         d.querySelector("[data-old]").hidden = how() !== "old";
+      });
+      d.querySelector("[data-copywords]").addEventListener("click", async () => {
+        d.querySelector("[data-copied]").textContent = (await copyText(phrase)) ? "Copied. Paste them somewhere only you can reach." : "Could not copy. Write them down by hand.";
       });
       d.querySelector("[data-go]").addEventListener("click", (ev) =>
         during(ev.currentTarget, async () => {
@@ -205,6 +230,7 @@ export function manage() {
             <label class="field"><span>Your password</span><div class="input"><input name="pw" type="password" autocomplete="current-password"></div></label>
             <p><button class="btn slim" type="button" data-show>Show it</button></p>
             <ol class="words" data-words hidden></ol>
+            <p class="btnrow" data-copyrow hidden><button class="btn slim" type="button" data-copywords>Copy the 12 words</button></p>
           </div>
         </details>
         <details><summary>Stop using this key</summary>
@@ -218,14 +244,7 @@ export function manage() {
     (d, close) => {
       const say = says(d);
       chain.balance(s.address).then((b) => (d.querySelector("[data-holds]").textContent = gnot(b)), () => (d.querySelector("[data-holds]").textContent = "Could not be read just now"));
-      d.querySelector("[data-copy]").addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(s.address);
-          say("Copied.", "good");
-        } catch (e) {
-          say("Could not copy. Select the address and copy it by hand.");
-        }
-      });
+      d.querySelector("[data-copy]").addEventListener("click", async () => ((await copyText(s.address)) ? say("Copied.", "good") : say("Could not copy. Select the address and copy it by hand.")));
       d.querySelector("[data-lock]")?.addEventListener("click", () => {
         device.lock();
         close();
@@ -237,6 +256,9 @@ export function manage() {
             const list = d.querySelector("[data-words]");
             list.innerHTML = words.split(" ").map((w) => `<li>${w.replace(/[^a-z]/g, "")}</li>`).join("");
             list.hidden = false;
+            const row = d.querySelector("[data-copyrow]");
+            row.hidden = false;
+            row.querySelector("[data-copywords]").onclick = async () => ((await copyText(words)) ? say("Copied. Paste them somewhere only you can reach.", "good") : say("Could not copy. Write them down by hand."));
             say("", "");
           } catch (e) {
             say(e.message || String(e));
