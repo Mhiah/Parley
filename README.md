@@ -495,3 +495,9 @@ It needs Chrome; `CHROME=/path/to/chrome` says where. `DEPLOY=1` also runs the d
 ## Built by
 
 [Mhiah](https://github.com/Mhiah), a solo developer based in Lagos, Nigeria.
+
+## Licence
+
+Parley's own code is under the [MIT licence](LICENSE).
+
+Two of the libraries it uses, circomlib and snarkjs, are under GPL-3.0 and keep their own licences. The circuits include circomlib's templates, and the website loads snarkjs to make proofs.
