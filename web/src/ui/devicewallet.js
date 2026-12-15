@@ -2,6 +2,7 @@
 // wallet to use, the key kept on this device (make, restore, unlock, look
 // after), and "send this transaction?" before the device key signs anything.
 import { html } from "./dom.js";
+import { icon } from "./parts.js";
 import * as wallet from "../core/wallet.js";
 import * as device from "../core/device.js";
 import * as chain from "../core/chain.js";
@@ -112,7 +113,7 @@ async function setUp() {
         <div data-new class="stack">
           <p>Write these 12 words down, in order, on paper. They are the only way to get this key back. Parley cannot recover them for you.</p>
           <ol class="words">${phrase.split(" ").map((w) => html`<li>${w}</li>`)}</ol>
-          <p class="btnrow"><button class="btn slim" type="button" data-copywords>Copy the 12 words</button><span class="small quiet" data-copied role="status"></span></p>
+          <p class="copyrow"><button class="iconbtn" type="button" data-copywords aria-label="Copy the 12 words" title="Copy the 12 words">${icon("copy", 20)}</button><span class="tiny quiet" data-copied role="status"></span></p>
           <label class="opt"><input class="sr" type="checkbox" name="wrote"><span class="box"></span><span>I wrote the 12 words down.</span></label>
         </div>
         <div data-old class="stack" hidden>
@@ -132,7 +133,7 @@ async function setUp() {
         d.querySelector("[data-old]").hidden = how() !== "old";
       });
       d.querySelector("[data-copywords]").addEventListener("click", async () => {
-        d.querySelector("[data-copied]").textContent = (await copyText(phrase)) ? "Copied. Paste them somewhere only you can reach." : "Could not copy. Write them down by hand.";
+        d.querySelector("[data-copied]").textContent = (await copyText(phrase)) ? "Copied. Keep them safe." : "Could not copy. Write them down by hand.";
       });
       d.querySelector("[data-go]").addEventListener("click", (ev) =>
         during(ev.currentTarget, async () => {
@@ -230,7 +231,7 @@ export function manage() {
             <label class="field"><span>Your password</span><div class="input"><input name="pw" type="password" autocomplete="current-password"></div></label>
             <p><button class="btn slim" type="button" data-show>Show it</button></p>
             <ol class="words" data-words hidden></ol>
-            <p class="btnrow" data-copyrow hidden><button class="btn slim" type="button" data-copywords>Copy the 12 words</button></p>
+            <p class="copyrow" data-copyrow hidden><button class="iconbtn" type="button" data-copywords aria-label="Copy the 12 words" title="Copy the 12 words">${icon("copy", 20)}</button><span class="tiny quiet" data-copied2 role="status"></span></p>
           </div>
         </details>
         <details><summary>Stop using this key</summary>
@@ -258,7 +259,7 @@ export function manage() {
             list.hidden = false;
             const row = d.querySelector("[data-copyrow]");
             row.hidden = false;
-            row.querySelector("[data-copywords]").onclick = async () => ((await copyText(words)) ? say("Copied. Paste them somewhere only you can reach.", "good") : say("Could not copy. Write them down by hand."));
+            row.querySelector("[data-copywords]").onclick = async () => (row.querySelector("[data-copied2]").textContent = (await copyText(words)) ? "Copied. Keep them safe." : "Could not copy. Write them down by hand.");
             say("", "");
           } catch (e) {
             say(e.message || String(e));

@@ -424,3 +424,7 @@ dialog.dlg::backdrop { background: color-mix(in srgb, var(--text) 38%, transpare
   .words { grid-template-columns: repeat(2, 1fr); }
   .dlg .rows > .k { padding-top: 8px; }
 }
+.copyrow { display: flex; align-items: center; gap: 10px; margin-top: -6px; }
+.iconbtn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.iconbtn:hover { border-color: var(--text); }
+.tiny { font-size: 0.7rem; line-height: 1.3; }
