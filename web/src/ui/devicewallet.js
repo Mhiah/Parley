@@ -106,7 +106,7 @@ async function setUp() {
   return open(
     html`${head("A key on this device")}
       <div class="dlgbody stack">
-        <div class="choice" role="group" aria-label="New or existing">
+        <div class="choice oneline" role="group" aria-label="New or existing">
           <label><input class="sr" type="radio" name="how" value="new" checked><span>Make a new key</span></label>
           <label><input class="sr" type="radio" name="how" value="old"><span>I have a recovery phrase</span></label>
         </div>
