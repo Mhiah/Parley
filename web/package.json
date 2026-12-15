@@ -8,7 +8,7 @@
     "dev": "npm run zk && vite",
     "build": "npm run zk && vite build",
     "preview": "vite preview",
-    "test": "node test/core.test.mjs"
+    "test": "node test/core.test.mjs && node test/site.test.mjs"
   },
   "dependencies": {
     "@cosmjs/crypto": "^0.39.0",

@@ -73,7 +73,9 @@ function explain(r, doing) {
 // reason digs the program's own words out of a failed transaction.
 export function reason(r) {
   const text = typeof r === "string" ? r : JSON.stringify(r || {});
-  const m = text.match(/VM panic: (.*?)(?:\\n|\n|Stacktrace|"|$)/) || text.match(/panic: (.*?)(?:\\n|\n|Stacktrace|"|$)/);
+  // A quote ends the message only when it closes the JSON string the message
+  // sits in; a quote inside the message itself is written \" there.
+  const m = text.match(/VM panic: ((?:\\"|[^"])*?)(?:\\n|\n|Stacktrace|"|$)/) || text.match(/panic: ((?:\\"|[^"])*?)(?:\\n|\n|Stacktrace|"|$)/);
   if (m) return m[1].replace(/\\"/g, '"').trim();
   if (/insufficient (funds|coins)/i.test(text)) return "this account does not hold enough coins for it";
   if (/out of gas/i.test(text)) return "it ran out of gas";

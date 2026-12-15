@@ -217,7 +217,7 @@ Deposits are what keep each side honest:
 | What | Tests | Result |
 |---|---|---|
 | Proof checker, `gno/p/groth16` | 14 | passed |
-| Main program, `gno/r/parley` | 47 | passed |
+| Main program, `gno/r/parley` | 53 | passed |
 | Privacy rule, `gno/r/zkprivacy`, against real proofs | 15 | passed |
 | Approved fillers, `gno/r/approved` | 5 | passed |
 | Track record, `gno/r/trackrecord`, with real deals run through Parley | 5 | passed |
@@ -227,10 +227,15 @@ Deposits are what keep each side honest:
 | Whole request, off chain, and the helper code | 6 | passed |
 | Small circuit kept as test data for the proof checker | 20 | passed |
 | Website's own sealing, locking and stage code, against the helper code above | 11 | passed |
+| Website: what is saved on a device, what is sent to the chain, what a person is told | 22 | passed |
 | Whole requests through the website in a real browser, on a local chain | 32 checks | passed |
 | A whole request owned from a phone-sized screen with the key kept on the device | 18 checks | passed |
 
 One of the best-offer tests compares the circuit with a second way of getting the answer, written differently on purpose, over 300 random requests.
+
+Six of the main program's tests are randomised. Between them they run 860 made-up requests, with 1 to 32 offers each, some never handed over, some paid and some abandoned by the payer. After every call they check that what the program holds equals what is locked in requests plus what it owes. They check that the recorded winner is the best handed-over offer, and the earlier one on a tie. At the end everyone withdraws, and the program must be left holding nothing, with coins in equal to coins out. One of them tries more than 1,000 wrong closing claims, and every one must be refused. The numbers come from a fixed seed, so a failure can be run again.
+
+The website's tests do the same for the code that runs on a person's device: 5,000 random requests, people and moments to check that each task is offered only to the person and at the time the program accepts; 2,000 random amounts written and read back; 160 tampered locked offers, all caught; and checks that a limit, a price, a recovery phrase and a password never appear in what is sent or saved in the clear.
 
 The main program's tests use a plain stand-in for the privacy rule, with the same three checks and nothing hidden, so every path can be run without making proofs. The real rule is tested in its own realm with real proofs.
 
