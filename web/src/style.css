@@ -399,3 +399,28 @@ table[data-list] tr[data-kind]:hover td { background: color-mix(in srgb, var(--t
 .btn { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .top { background: color-mix(in srgb, var(--bg) 84%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .top nav { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--surface); box-shadow: var(--shadow); }
+
+/* ---- dialogs: choosing a wallet, the key on this device, confirming a transaction ---- */
+dialog.dlg { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid var(--card-line); border-radius: var(--r); background: var(--surface); color: var(--text); box-shadow: var(--lift); overflow: auto; }
+dialog.dlg::backdrop { background: color-mix(in srgb, var(--text) 38%, transparent); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+.dlghead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.dlghead .x { border: 0; background: transparent; color: var(--muted); font-size: 0.84rem; padding: 6px 4px; }
+.dlghead .x:hover { color: var(--text); }
+.dlgbody { padding: 22px 24px 24px; }
+.dlg .rows { grid-template-columns: 130px 1fr; }
+.pickrow { display: block; width: 100%; text-align: left; padding: 16px 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.pickrow b { display: block; font: var(--head-weight) 1.1rem/1.3 var(--font-head); letter-spacing: var(--ls); margin-bottom: 4px; }
+.pickrow span { display: block; color: var(--muted); font-size: 0.84rem; line-height: 1.5; }
+.pickrow:not(:disabled):hover { border-color: var(--text); }
+.pickrow:disabled { opacity: 0.6; }
+.words { margin: 0; padding: 14px 14px 14px 0; list-style: none; counter-reset: w; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.words li { counter-increment: w; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-family: var(--font-num); font-size: 0.9rem; }
+.words li::before { content: counter(w) ". "; color: var(--muted); }
+.dlg details summary { cursor: pointer; color: var(--muted); font-size: 0.92rem; }
+.dlg details[open] summary { color: var(--text); }
+.wallet { cursor: pointer; }
+@media (max-width: 760px) {
+  .dlghead { padding: 16px 18px; } .dlgbody { padding: 18px; }
+  .words { grid-template-columns: repeat(2, 1fr); }
+  .dlg .rows > .k { padding-top: 8px; }
+}

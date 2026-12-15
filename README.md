@@ -201,6 +201,7 @@ Deposits are what keep each side honest:
 - **No deal still says one thing:** the best offer did not meet the limit.
 - **Addresses are public.** Everyone can see who posted and who offered.
 - **There is no judge.** For work done off chain, the payer releases the payment, or the payee refunds it. If the payer goes silent, the payee can claim it after the deadline. Parley cannot tell whether a logo was good.
+- **A key kept on a device is weaker than a wallet app.** It sits in the browser, locked with a password, and anything that can run in the page while it is unlocked could use it. The site says so when the key is made. It is meant for test coins and small amounts.
 - **The proving keys are for a testnet.** They came from a setup run on one machine. Whoever runs such a setup could forge proofs. Real funds need a setup run by several independent people.
 - **The curve.** BN254 is the curve Gno has built in. It is estimated to give about 100 bits of security, below the 128 bits usually aimed for.
 - **A request is only as trustworthy as the rules it names.** A rule is code chosen by the owner. Read it before relying on it.
@@ -227,6 +228,7 @@ Deposits are what keep each side honest:
 | Small circuit kept as test data for the proof checker | 20 | passed |
 | Website's own sealing, locking and stage code, against the helper code above | 11 | passed |
 | Whole requests through the website in a real browser, on a local chain | 32 checks | passed |
+| A whole request owned from a phone-sized screen with the key kept on the device | 18 checks | passed |
 
 One of the best-offer tests compares the circuit with a second way of getting the answer, written differently on purpose, over 300 random requests.
 
@@ -295,6 +297,22 @@ The picture is request 2 on the live copy, seen without a wallet. The limit stay
 
 This run also found a flaw in the form, since fixed: a number pasted with a hidden character was refused, and the note in red stayed after the box was corrected.
 
+### Two wallets, and phones
+
+Adena is a browser extension, and it does not run on a phone. So the website offers a second wallet: **a key kept on this device.**
+
+- The site makes a 12-word recovery phrase in the browser and shows it once, to be written down.
+- The phrase is locked with a password the person chooses (PBKDF2, then AES-GCM), and only the locked form is saved in the browser. The password is asked for again after every reload, at the first signature.
+- Before the key signs anything, the page shows the transaction: each call, the coins sent with it, and the fee. Nothing is sent without a press on "Sign and send".
+- Signing uses the Gno team's own libraries, `gno-js-client` and `tm2-js-client`. They are loaded only when this wallet is used.
+- Both wallets send exactly the same calls, so a request can mix them freely.
+
+`web/test/device_e2e.py` runs a whole request this way on a local chain: the owner is on a phone-sized screen with no Adena, and three people on Adena send the offers. On 15 December 2026 all 18 checks passed: making and restoring a key, refusing a made-up phrase, saving only the locked form, showing the phrase again only with the right password, cancelling a transaction, posting, reading the offers after a reload, closing with a proof made on that screen, paying, releasing and withdrawing.
+
+On the public testnet, a fresh device key sent one sealed offer on request 3 from a phone-sized browser on the same day.
+
+What this does not show: a real phone. The test uses a desktop browser set to a phone's screen size, so how long a real phone takes to make a proof has not been measured.
+
 ### Gas on the Onyx testnet
 
 The testnet charges 1 ugnot for every 1,000 gas. The table lists the gas each step used and the fee for that gas.
@@ -318,7 +336,7 @@ The website also asks for more gas than a step uses, to be safe, and pays 2 ugno
 
 ## Live deployment (testnet)
 
-Website: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**. It needs the [Adena](https://adena.app) wallet, switched to the Onyx testnet.
+Website: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**. Use the [Adena](https://adena.app) wallet on a computer, switched to the Onyx testnet, or a key kept on the device, which also works on a phone.
 
 Network: Onyx testnet, chain id `onyx-1`.
 
@@ -341,7 +359,7 @@ The code files in this repo's `gno` folder are the files on chain. On the same d
 |---|---|---|---|
 | 1. Logo for a bakery | Job | The Adena wallet | Settled at 3.1 GNOT |
 | 2. Translate a product page into French | Job | A test key | Settled at 2.2 GNOT |
-| 3. Landing page for a clinic | Job | A test key | Taking offers until 22 December, 3 sealed offers |
+| 3. Landing page for a clinic | Job | A test key | Taking offers until 22 December, 4 sealed offers, one of them from a key kept on a device |
 | 4. 200 bags of cement, delivered to Ikeja | Supplies | A test key | Taking offers until 22 December, 2 sealed offers |
 | 5. 40 GPU hours for a fine-tune | Computing | A test key | Taking offers until 22 December, 2 sealed offers |
 

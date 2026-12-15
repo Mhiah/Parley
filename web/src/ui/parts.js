@@ -52,7 +52,7 @@ export function needWallet(what) {
   return html`<div class="sheet"><div class="head"><h3>Connect your wallet</h3></div><div class="body stack">
     <p>${what}</p>
     <p><button class="btn go" type="button" data-wallet>Connect wallet</button></p>
-    <p class="small quiet">Parley uses the Adena wallet. It never sees your keys: every transaction is shown to you in the wallet first.</p>
+    <p class="small quiet">Use the Adena wallet on a computer, or a key kept on this device, which also works on a phone. Every transaction is shown to you before it is signed.</p>
   </div></div>`;
 }
 

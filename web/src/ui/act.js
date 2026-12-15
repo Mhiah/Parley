@@ -6,7 +6,7 @@ import * as wallet from "../core/wallet.js";
 let running = 0;
 export const busy = () => running > 0;
 
-export const NO_WALLET = "This needs the Adena wallet, a browser extension for Chrome on a computer. Install it from adena.app, then reload this page.";
+export const NO_WALLET = "Adena was not found in this browser. Install it from adena.app on a computer, or choose \"Use this device\" when you connect.";
 
 function statusLine(button) {
   const area = button.closest("[data-area]") || button.parentElement;
@@ -28,17 +28,17 @@ function statusLine(button) {
 export async function act(button, build, after) {
   if (button.disabled) return;
   const say = statusLine(button);
-  if (!wallet.hasWallet()) return say(NO_WALLET, "bad");
   running++;
   button.disabled = true;
   try {
     if (!wallet.account().ready) {
-      say("Connect your wallet. Adena will ask you.");
+      say("Connect a wallet first.");
       await wallet.connect(); // the page is drawn again for the connected account
       return;
     }
     const tx = await build(say);
-    say(tx.calls.length > 1 ? `Confirm it in your wallet. It is one transaction with ${tx.calls.length} calls.` : "Confirm it in your wallet.");
+    const where = wallet.account().device ? "on this page" : "in your wallet";
+    say(tx.calls.length > 1 ? `Confirm it ${where}. It is one transaction with ${tx.calls.length} calls.` : `Confirm it ${where}.`);
     const sent = await wallet.send(tx.calls, { gas: tx.gas });
     say("The chain has taken it.", "good");
     await after?.(tx, sent);

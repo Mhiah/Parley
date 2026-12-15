@@ -1,9 +1,16 @@
-// The wallet. Parley never sees a key: every transaction is built here, shown
-// to the person by their Adena wallet, and signed there or not at all.
+// The wallet. There are two kinds.
+//
+// Adena: a browser extension. Parley never sees a key: every transaction is
+// built here, shown to the person by Adena, and signed there or not at all.
+//
+// This device: a key made and kept in this browser, locked with a password,
+// for phones, where Adena does not run. The page shows each transaction and
+// asks before signing it. See device.js.
 //
 // A transaction is a list of calls. Several calls in one transaction all
 // happen or none do.
 import { NET, FEE_PER_1000_GAS } from "../config.js";
+import * as device from "./device.js";
 
 export class WalletError extends Error {}
 
@@ -14,8 +21,32 @@ export const account = () => current;
 export const onChange = (fn) => (listeners.add(fn), () => listeners.delete(fn));
 const announce = () => listeners.forEach((fn) => fn(current));
 
-export const hasWallet = () => typeof globalThis.adena !== "undefined";
+export const hasAdena = () => typeof globalThis.adena !== "undefined";
 const REMEMBER = "parley.wallet.connected";
+const KIND = "parley.wallet.kind";
+
+const recall = (k) => {
+  try {
+    return localStorage.getItem(k) || "";
+  } catch (e) {
+    return "";
+  }
+};
+const note = (k, v) => {
+  try {
+    v ? localStorage.setItem(k, v) : localStorage.removeItem(k);
+  } catch (e) {}
+};
+// kind is which wallet this browser uses: "adena", "device", or "" for none yet.
+export const kind = () => (recall(KIND) === "device" && device.stored() ? "device" : recall(KIND) === "device" ? "" : hasAdena() ? "adena" : "");
+export const hasWallet = () => hasAdena() || !!device.stored();
+
+// The page supplies the questions this file has to ask a person:
+//   choose()            pick a wallet and connect it
+//   unlock()            the password for the key on this device
+//   confirm(messages, fee)  show a transaction and ask before signing
+let ask = {};
+export const setPrompts = (p) => (ask = p);
 
 const ok = (r) => r && (r.code === 0 || r.status === "success");
 
@@ -80,16 +111,38 @@ function hook(adena) {
   });
 }
 
+// connect opens the wallet chooser. The chooser calls connectAdena or
+// useDevice once the person has picked.
 export async function connect() {
-  if (!hasWallet()) throw new WalletError("NO_WALLET");
+  if (ask.choose) return ask.choose();
+  return connectAdena();
+}
+
+// useDevice makes the key on this device the wallet in use.
+export function useDevice() {
+  note(KIND, "device");
+  current = { address: device.address(), ready: !!device.address(), device: true };
+  announce();
+  return current;
+}
+
+// leaveDevice stops using the key on this device (it stays saved unless forgotten).
+export function leaveDevice() {
+  note(KIND, "");
+  device.lock();
+  current = { address: "", ready: false };
+  announce();
+}
+
+export async function connectAdena() {
+  if (!hasAdena()) throw new WalletError("NO_WALLET");
   const adena = globalThis.adena;
   const est = await adena.AddEstablish("Parley");
   if (!ok(est) && est?.type !== "ALREADY_CONNECTED") throw new WalletError(explain(est, "connect"));
   const data = await onRightNetwork(adena);
   current = { address: data.address, ready: true };
-  try {
-    localStorage.setItem(REMEMBER, "1");
-  } catch (e) {}
+  note(REMEMBER, "1");
+  note(KIND, "adena");
   hook(adena);
   announce();
   return current;
@@ -97,11 +150,13 @@ export async function connect() {
 
 // reconnect picks the wallet up again on a later visit, without a prompt.
 export async function reconnect() {
-  let remembered = false;
-  try {
-    remembered = localStorage.getItem(REMEMBER) === "1";
-  } catch (e) {}
-  if (!remembered || !hasWallet()) return current;
+  if (recall(KIND) === "device") {
+    // The address is known without the password; the password is asked for at the first signature.
+    if (device.stored()) useDevice();
+    return current;
+  }
+  const remembered = recall(REMEMBER) === "1";
+  if (!remembered || !hasAdena()) return current;
   try {
     const acc = await globalThis.adena.GetAccount();
     if (ok(acc) && acc.data.address && acc.data.chainId === NET.chainId) {
@@ -136,8 +191,9 @@ export function toWalletMessage(m, address) {
 // send asks the wallet to sign and broadcast one transaction, and returns
 // once the chain has taken it. It throws with a plain reason if not.
 export async function send(messages, { gas, memo = "" }) {
-  if (!hasWallet()) throw new WalletError("NO_WALLET");
-  if (!current.ready) await connect();
+  if (current.device) return sendFromDevice(messages, { gas, memo });
+  if (!hasAdena()) throw new WalletError("NO_WALLET");
+  if (!current.ready) await connectAdena();
   const adena = globalThis.adena;
   const data = await onRightNetwork(adena);
   if (data.address !== current.address) {
@@ -156,4 +212,24 @@ export async function send(messages, { gas, memo = "" }) {
   const failed = res.data?.deliverTx?.ResponseBase?.Error || res.data?.checkTx?.ResponseBase?.Error;
   if (failed) throw new WalletError(`The chain refused it: ${reason(res) || "no reason given"}`);
   return { hash: res.data?.hash || "", height: res.data?.height || "" };
+}
+
+async function sendFromDevice(messages, { gas, memo }) {
+  if (!device.unlocked()) {
+    const opened = await ask.unlock?.();
+    if (!opened) throw new WalletError("The key on this device stayed locked. Nothing was sent.");
+  }
+  const fee = Math.ceil((gas / 1000) * FEE_PER_1000_GAS);
+  const yes = await ask.confirm?.(messages, fee);
+  if (!yes) throw new WalletError("You did not approve it. Nothing was sent.");
+  try {
+    return await device.send(messages, { gas, memo });
+  } catch (e) {
+    const text = `${e?.log || ""} ${e?.message || ""} ${e?.name || ""}`;
+    const why = reason(text) || (/Insufficient(Funds|Coins)/i.test(text) ? "this account does not hold enough coins for it" : "");
+    if (why) throw new WalletError(`The chain refused it: ${why}`);
+    if (/AccountNotInitialized|account .*not (found|exist)|unknown address/i.test(text)) throw new WalletError("This key has no coins yet, so the chain does not know it. Send it some first.");
+    if (/fetch|network|timeout|ECONN|Failed to/i.test(text)) throw new WalletError("The network did not answer. Check your connection and try again.");
+    throw new WalletError(`It could not be sent${e?.message && e.message !== "refused" ? ` (${e.message})` : ""}.`);
+  }
 }

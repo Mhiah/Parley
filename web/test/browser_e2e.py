@@ -65,7 +65,9 @@ class Person:
 
     def connect(self):
         self.go("/")
-        self.page.click("button.wallet")
+        if not self.page.inner_text("button.wallet").startswith("g1"):
+            self.page.click("button.wallet")
+            self.page.click('dialog.dlg [data-pick="adena"]')  # the chooser: Adena, or a key on this device
         self.page.wait_for_function("document.querySelector('button.wallet').textContent.startsWith('g1')", timeout=30000)
 
     def text(self):

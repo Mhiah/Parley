@@ -44,6 +44,7 @@ const NETWORKS = {
     chainName: "Gno.land Onyx testnet",
     rpc: "https://rpc.onyx.testnets.gno.land",
     gnoweb: "https://onyx.testnets.gno.land",
+    faucet: "https://faucet.gno.land",
     label: "Onyx testnet. Test coins only.",
     realValue: false,
   }),

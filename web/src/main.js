@@ -4,6 +4,7 @@ import { html, $$ } from "./ui/dom.js";
 import { top, foot } from "./ui/parts.js";
 import { busy, NO_WALLET } from "./ui/act.js";
 import * as wallet from "./core/wallet.js";
+import * as deviceWallet from "./ui/devicewallet.js";
 import * as clock from "./core/clock.js";
 import * as home from "./pages/home.js";
 import * as post from "./pages/post.js";
@@ -70,7 +71,9 @@ function retype(saved) {
 function bindShell() {
   for (const b of $$("[data-wallet]", app)) {
     b.addEventListener("click", async () => {
-      if (wallet.account().ready && b.classList.contains("wallet")) return; // already connected
+      const acc = wallet.account();
+      // Connected already: the key on this device opens its own panel, Adena looks after itself.
+      if (acc.ready && b.classList.contains("wallet")) return acc.device ? deviceWallet.manage() : undefined;
       try {
         await wallet.connect();
       } catch (e) {
@@ -176,6 +179,7 @@ function watchChain() {
 
 window.addEventListener("hashchange", () => show());
 document.addEventListener("visibilitychange", () => !document.hidden && shown && watchChain());
+deviceWallet.install();
 wallet.onChange(() => show({ keep: true }));
 wallet.reconnect().finally(() => {
   if (!shown) show();
