@@ -311,7 +311,7 @@ Adena is a browser extension, and it does not run on a phone. So the website off
 
 On the public testnet, a fresh device key sent one sealed offer on request 3 from a phone-sized browser on the same day.
 
-What this does not show: a real phone. The test uses a desktop browser set to a phone's screen size, so how long a real phone takes to make a proof has not been measured.
+The same day a real phone did it on the public testnet, with no wallet app. The key was made in the phone's browser, request 7 (supplies) was posted from it, three sealed offers came from other keys, and the phone read them, made the closing proof, locked 3.4 GNOT and released it. The settlement was on chain about two minutes after the offer time ended, hand-overs included. The time the proof alone took on the phone was not measured.
 
 ### Gas on the Onyx testnet
 
@@ -353,7 +353,7 @@ All six were put on chain on 14 December 2026 from an Adena wallet, through the 
 
 The code files in this repo's `gno` folder are the files on chain. On the same day each of the 17 was read back from the chain and compared with the repo, and all 17 were identical.
 
-**Requests on the live copy.** As of 15 December 2026 it holds five requests, all posted and answered through the website:
+**Requests on the live copy.** As of 15 December 2026 it holds seven requests, all posted through the website:
 
 | Request | Kind | Posted from | State |
 |---|---|---|---|
@@ -362,8 +362,10 @@ The code files in this repo's `gno` folder are the files on chain. On the same d
 | 3. Landing page for a clinic | Job | A test key | Taking offers until 22 December, 4 sealed offers, one of them from a key kept on a device |
 | 4. 200 bags of cement, delivered to Ikeja | Supplies | A test key | Taking offers until 22 December, 2 sealed offers |
 | 5. 40 GPU hours for a fine-tune | Computing | A test key | Taking offers until 22 December, 2 sealed offers |
+| 6. Flyer for a football viewing night | Job | A key kept on a phone | Taking offers until 17 December |
+| 7. 50 packs of printer paper, delivered to Yaba | Supplies | A key kept on a phone | Settled at 3.4 GNOT |
 
-Requests 2 to 5 and every offer came from four throwaway test keys, to give the site something to show. They are real transactions on the testnet, and they are not real customers. After request 2 settled, Parley's books read: 3.7 GNOT held in open requests, 0.2 GNOT owed in credits, 3.9 GNOT at its address.
+Requests 2 to 5 and nearly every offer came from throwaway test keys, to give the site something to show. They are real transactions on the testnet, and they are not real customers. After request 7 settled, Parley's books read: 4.8 GNOT held in open requests, 5.9 GNOT owed in credits, 10.7 GNOT at its address.
 
 ![The open requests on the live copy](docs/img/requests.png)
 
