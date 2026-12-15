@@ -2,7 +2,7 @@
 
 **Post what you want with your limit sealed, take sealed offers, and let one zero-knowledge proof pick the best. The limit and the offers that lose are never shown.**
 
-Programmable intents and privacy, using ZK. Parley is built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet, the whole flow has been run there with real proofs, and there is a website where every step is done from a wallet, with the proofs made in the browser: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**.
+Programmable intents and privacy, using ZK. Parley is built on Gno.land for the Gnome Tavern Hackathon. The programs are live on the Onyx testnet, the whole flow has been run there with real proofs, and there is a website where every step is done from a wallet, with the proofs made in the browser: **[parley.myacxt.site](https://parley.myacxt.site)**.
 
 ![The Parley home page: the headline beside three sealed offers, with live numbers read from the chain](docs/img/home.png)
 
@@ -344,7 +344,7 @@ The website also asks for more gas than a step uses, to be safe, and pays 2 ugno
 
 ## Live deployment (testnet)
 
-Website: **[parley-olive.vercel.app](https://parley-olive.vercel.app)**. Use the [Adena](https://adena.app) wallet on a computer, switched to the Onyx testnet, or a key kept on the device, which also works on a phone.
+Website: **[parley.myacxt.site](https://parley.myacxt.site)**. Use the [Adena](https://adena.app) wallet on a computer, switched to the Onyx testnet, or a key kept on the device, which also works on a phone.
 
 Network: Onyx testnet, chain id `onyx-1`.
 
@@ -388,7 +388,7 @@ An earlier test copy, put up from a throwaway key on 11 December while building,
 | Swaps settled in one transaction, and the script version | Done |
 | Whole flow on the Onyx testnet | Passed |
 | Library for other builders | The proof checker `gno/p/groth16` can be imported now. Nothing else is packaged yet |
-| Website | Live at [parley-olive.vercel.app](https://parley-olive.vercel.app). Tested end to end in a browser on a local chain. The real Adena wallet has put all six programs on chain through it and taken a whole request from posting to payment |
+| Website | Live at [parley.myacxt.site](https://parley.myacxt.site). Tested end to end in a browser on a local chain. The real Adena wallet has put all six programs on chain through it and taken a whole request from posting to payment |
 | Deployment on the Onyx testnet | Done, from an Adena wallet through the deploy page |
 | Deployment on mainnet | Next, from the same wallet. The hackathon's organisers send the GNOT for it to builds that pass their review. The organisers announced that from 15 December 2026 mainnet publishes a new program by itself once it passes the chain's automatic check; before that an approver had to enable each one |
 | Demo video | Being made |
